@@ -53,3 +53,14 @@ VERY_STRONG / POWER / MIXED ← سیگنال اصلی · NEUTRAL ← سیگنا�
 * **سابقهٔ روزها** (`history.ts`) و **تقویم شمسی/میلادی** (`dateRange.ts`, `jalali.ts`) روی روز معاملاتی.
 * سقف بارگذاری ۵۰۰۰ سیگنال (با هشدار)، به‌روزرسانی دقیقه‌ای سیگنال‌های جدید و بک‌تست‌ها.
 * مایگریشن: `20261120000000_power_mix_strong_dead.sql` (rollback: `power_mix_strong_dead_down.sql`).
+
+## Strong reversal point · completed day classes · thermometers (Dec 2026)
+
+- **Strong reversal point (نقطه بازگشت قوی)** — a 4th pick next to the day classes in "Which signal counts?" (original / reverse / neither; "by day class" = off).
+  It is active from the moment BTC has made a strong move that day and pulled back by `retrace` points from the peak. The day's peak (highest high / lowest low
+  versus the 03:30 Tehran open) is recorded automatically from the 30m candles (`auto`), or the user fixes the level (`manual`). Known only up to the signal time.
+  Priority: reversal point > dead hours > day class. DB: `sel_reversal`, `reversal_peak_mode`, `reversal_peak_pct`, `reversal_retrace_pct`.
+- **Very strong / mixed direction** could only appear between 19:30 and 21:30 in "executable" mode. Two opt-in options fix that without changing defaults:
+  `partial_windows` (a running window counts with its move so far) and `dead_uses_day_class` (dead-hours signals take the real day class once both windows closed).
+- **Thermometers** — #1 = market power (London + US, partial windows included; falls back to the day move only before the sessions start), #2 = plain BTC % since day open.
+- **Signal cards** are real links, so they open in a new tab (right-click / Ctrl+click / middle-click).
