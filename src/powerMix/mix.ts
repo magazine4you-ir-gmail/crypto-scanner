@@ -9,7 +9,7 @@
 import type { SignalOutcome } from '@/services/outcomeService';
 import type { ReverseOutcome } from '@/services/reverseOutcomeService';
 import { selectionFor, type DayClass, type PowerMixConfig, type SidePick } from './config';
-import type { DayAnalyzer, SignalDayInfo } from './dayPower';
+import { reversalPickOf, type DayAnalyzer, type SignalDayInfo } from './dayPower';
 import type { MixTrade, TradePair } from './tradeCalc';
 
 export interface MixPair { reverse: ReverseOutcome; original: SignalOutcome }
@@ -23,7 +23,7 @@ export interface MixRow extends MixPair {
   dayExec: SignalDayInfo;
 }
 
-export type DayFilter = 'ALL' | DayClass | 'DEAD' | 'PENDING';
+export type DayFilter = 'ALL' | DayClass | 'DEAD' | 'PENDING' | 'REVERSAL';
 export type MixView = 'MIX' | 'ORIGINAL' | 'REVERSE';
 export type MixMode = 'locked' | 'executable';
 export type Side = 'original' | 'reverse';
@@ -58,8 +58,10 @@ export function dayOf(row: MixRow, mode: MixMode): SignalDayInfo {
  * the "verification" switch flips original <-> reverse. Pending / no-data days pick nothing.
  */
 export function pickSide(day: SignalDayInfo, cfg: PowerMixConfig, invert: boolean): SidePick {
-  if (day.state !== 'FINAL' || !day.dayClass) return 'none';
-  const p = selectionFor(cfg, day.dayClass, day.deadHours);
+  // an active strong reversal point decides on its own (it needs no final day class)
+  const rv = reversalPickOf(day, cfg);
+  if (rv === null && (day.state !== 'FINAL' || !day.dayClass)) return 'none';
+  const p = rv ?? selectionFor(cfg, day.dayClass as DayClass, day.deadHours);
   if (!invert) return p;
   return p === 'original' ? 'reverse' : p === 'reverse' ? 'original' : 'none';
 }
@@ -70,6 +72,7 @@ export function matchesDayFilter(row: MixRow, f: DayFilter, mode: MixMode = 'loc
     case 'ALL': return true;
     case 'DEAD': return d.deadHours;
     case 'PENDING': return d.state !== 'FINAL';
+    case 'REVERSAL': return d.reversal?.active === true;
     default: return d.state === 'FINAL' && d.dayClass === f;
   }
 }
@@ -98,6 +101,7 @@ export function buildViews(rows: MixRow[], cfg: PowerMixConfig, invert: boolean,
     const p = pickSide(day, cfg, invert);
     if (p === 'original') v.mix.push(t.original);
     else if (p === 'reverse') v.mix.push(t.reverse);
+    else if (reversalPickOf(day, cfg) !== null) v.excluded.none++; // the reversal point governs and selected nothing
     else if (day.state === 'PENDING') v.excluded.pending++;
     else if (day.state === 'NO_DATA') v.excluded.noData++;
     else v.excluded.none++;
@@ -112,5 +116,6 @@ export function displaySide(row: MixRow, view: MixView, cfg: PowerMixConfig, inv
   const day = dayOf(row, mode);
   const p = pickSide(day, cfg, invert);
   if (p !== 'none') return p;
+  if (reversalPickOf(day, cfg) !== null) return null; // the reversal point selected nothing -> hidden
   return day.state === 'FINAL' ? null : 'original'; // class selects nothing -> hidden; pending / no data -> listed, clearly labelled
 }
