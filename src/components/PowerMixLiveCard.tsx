@@ -1,276 +1,115 @@
-import { Card } from '@/components/UI';
-import { Chip } from '@/components/Responsive';
-import { DayChips } from '@/components/PowerMixChips';
-import { MarketThermometer, thermoTone, useThermoLabel } from '@/components/MarketThermometer';
+import { memo, useMemo } from 'react';
+import { Link } from 'react-router-dom';
+import { quoteOf } from '@engine';
+import { QuoteChip } from '@/components/Quote';
+import { ScoreBar } from '@/components/Badges';
+import { Metric, Chip, TimeStamp } from '@/components/Responsive';
 import { useSettings } from '@/contexts/SettingsContext';
-import { formatPercent, formatPrice } from '@/i18n/format';
-import { selectionFor, type DayClass, type PowerMixConfig, type SidePick } from '@/powerMix/config';
-import type { LiveStatus } from '@/powerMix/dayPower';
-import { tehranMinutes } from '@/powerMix/tehranTime';
-import { readThermo, type ThermoReading } from '@/powerMix/thermo';
+import { formatPrice, formatNumber, formatPercent } from '@/i18n/format';
+import type { ReverseOutcome } from '@/services/reverseOutcomeService';
+import type { PlusEvaluation, PlusPublicConfig } from '@/services/reversePlusService';
+import { computeSignalSummary } from '@/reversePlus/summary';
+import type { ScenarioPrefs } from '@/reversePlus/scenarioPrefs';
+import type { MixTrade, TradeStatus } from '@/powerMix/tradeCalc';
 
-const PICK_TONE: Record<string, string> = {
-  original: 'bg-success-500/10 border-success-500/30 text-success-400',
-  reverse: 'bg-primary-600/10 border-primary-500/30 text-primary-300',
-  none: 'bg-surface-100 border-surface-200 text-slate-300',
-  WAIT: 'bg-surface-100 border-surface-200 text-slate-300',
+const STATUS_TONE: Record<TradeStatus, string> = {
+  OPEN: 'bg-warning-500/20 text-warning-400',
+  WIN: 'bg-success-500/20 text-success-400',
+  LOSS: 'bg-error-500/20 text-error-400',
+  EXPIRED: 'bg-surface-200 text-slate-300',
+  NO_ENTRY: 'bg-surface-200 text-slate-400',
+  UNKNOWN: 'bg-surface-200 text-slate-400',
 };
 
-/** دماسنج فقط روی حرکت روز (از ۰۳:۳۰ تهران) — همان عدد dayMovePct موتور. */
-function dayMoveThermo(dayMovePct: number | null, cfg: PowerMixConfig): ThermoReading {
-  return readThermo(
-    {
-      londonPct: null,
-      usPct: null,
-      dayMovePct,
-      deadHours: true, // force marketValue → dayMovePct
-    },
-    cfg,
-  );
+const qualityTone = (q: number) => (q >= 65 ? 'text-success-400' : q >= 50 ? 'text-warning-400' : 'text-slate-300');
+const tone = (v: number | null) => (v === null ? 'text-slate-500' : v >= 0 ? 'text-success-400' : 'text-error-400');
+
+interface Props {
+  trade: MixTrade;
+  cfg: PlusPublicConfig;
+  prefs: ScenarioPrefs;
+  /** Reverse Plus SIGNAL_TIME evaluation (reverse side only; enrichment: entry quality) */
+  st?: PlusEvaluation | null;
+  /** where the signal's detail page lives — the card is a REAL link, so right-click / Ctrl+click / middle-click open it in a new tab */
+  href: string;
 }
 
-export function PowerMixLiveCard({ live, cfg }: { live: LiveStatus; cfg: PowerMixConfig }) {
+/**
+ * THE one signal card of Power Mix — original and reverse use exactly this template, so the loop looks the same:
+ * header = symbol / timeframe / direction / status · score · net P&L %; body = the same metric grid for both sides.
+ * The numbers come from `MixTrade` (one model for both sides) and `computeSignalSummary` (executable plan figures).
+ */
+function CardImpl({ trade, cfg, prefs, st = null, href }: Props) {
   const { t, lang } = useSettings();
-  const label = useThermoLabel();
-  const tod = tehranMinutes(live.nowMs);
-
-  // دماسنج فعلی (قدرت ترکیبی: لندن+آمریکا یا حرکت روز در ساعت مرده)
-  const thermo = readThermo(live.info, cfg);
-
-  // دماسنج جدید: فقط درصد فعلی بیت‌کوین از ابتدای روز معاملاتی
-  const dayPct = live.info.dayMovePct;
-  const dayThermo = dayMoveThermo(dayPct, cfg);
-
-  // همان منطق «کدام سیگنال معتبر است؟» از تنظیمات
-  const dayClass: DayClass | null = live.info.dayClass;
-  const settingsPick: SidePick | 'WAIT' =
-    dayClass != null
-      ? selectionFor(cfg, dayClass, live.info.deadHours)
-      : live.pick === 'WAIT'
-        ? 'WAIT'
-        : live.pick;
-
-  const windowCell = (labelText: string, pct: number | null, complete: boolean, start: number) => {
-    const waiting = tod < start;
-    const value = pct === null ? '—' : formatPercent(pct, lang);
-    const color =
-      pct === null
-        ? 'text-slate-500'
-        : Math.abs(pct) >= cfg.thresholdPct
-          ? pct > 0
-            ? 'text-success-400'
-            : 'text-error-400'
-          : 'text-slate-200';
-
-    return (
-      <div className="min-w-0">
-        <p className="text-[11px] leading-4 text-slate-500 truncate">{labelText}</p>
-        <p className={`text-sm font-semibold tabular-nums ${color}`}>{waiting ? '—' : value}</p>
-        {!complete && (
-          <p className="text-[10px] text-slate-500 truncate">
-            {waiting ? t('pmWindowWaiting') : t('pmWindowPending')}
-          </p>
-        )}
-      </div>
-    );
-  };
-
-  const pickLabel = (pick: SidePick | 'WAIT') =>
-    pick === 'original'
-      ? t('pmUseOriginal')
-      : pick === 'reverse'
-        ? t('pmUseReverse')
-        : pick === 'none'
-          ? t('pmUseNone')
-          : t('pmUseWait');
-
-  const classLabel = (c: DayClass) => t(`pmClass${c}`);
-
-  const deadPickHint = () => {
-    const d = cfg.selection.DEAD;
-    if (d === 'byClass') return t('pmSelByClass');
-    if (d === 'original') return t('pmSelOriginal');
-    if (d === 'reverse') return t('pmSelReverse');
-    return t('pmSelNone');
-  };
+  const o = trade.outcome;
+  const s = useMemo(
+    () => computeSignalSummary({ rev: o as unknown as ReverseOutcome, st: trade.side === 'reverse' ? st : null, live: null, cfg, prefs, backtestEntry: trade.side === 'reverse' ? trade.entry : null }),
+    [o, st, trade.side, trade.entry, cfg, prefs],
+  );
+  const p = (v: number | null | undefined) => (v == null ? '—' : formatPrice(v, lang));
+  const n = (v: number | null | undefined, d = 2) => (v == null ? '—' : formatNumber(v, lang, d));
+  const signed = (v: number | null, d = 2) => (v == null ? '—' : `${v >= 0 ? '+' : ''}${formatNumber(v, lang, d)}`);
+  const isBuy = o.signal_type === 'BUY';
+  const decided = trade.status === 'WIN' || trade.status === 'LOSS' || trade.status === 'EXPIRED';
+  const quality = trade.side === 'reverse' && st?.quality_score != null ? Math.round(st.quality_score) : null;
 
   return (
-    <Card className="!p-4 space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 space-y-1.5">
-          <p className="text-sm font-semibold text-slate-100">{t('pmLiveTitle')}</p>
-          <DayChips info={live.info} />
-        </div>
-        <div className="text-end shrink-0">
-          <p className="text-[11px] text-slate-500">{t('pmBtcNow')}</p>
-          <p className="text-base font-bold tabular-nums text-slate-100">
-            {formatPrice(live.price, lang)}
-          </p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-3 gap-3 rounded-lg bg-surface-100/60 p-2.5">
-        {windowCell(t('pmLondon'), live.info.londonPct, live.londonComplete, cfg.london.start)}
-        {windowCell(t('pmUs'), live.info.usPct, live.usComplete, cfg.us.start)}
+    <Link
+      to={href}
+      className="card block w-full text-start p-3 space-y-3 active:bg-surface-100 hover:bg-surface-100/80 transition-colors"
+    >
+      <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-[11px] leading-4 text-slate-500 truncate">{t('pmDayMove')}</p>
-          <p className="text-sm font-semibold tabular-nums text-slate-200">
-            {dayPct === null ? '—' : formatPercent(dayPct, lang)}
-          </p>
-        </div>
-      </div>
-
-      {/* ── دماسنج ۱: قدرت ترکیبی (موجود) ── */}
-      <div className="rounded-lg bg-surface-100/60 p-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <p className="text-xs font-semibold text-slate-200">{t('pmThermoTitle')}</p>
-          <span className="flex items-center gap-1.5">
-            <Chip tone={thermoTone(thermo)}>{label(thermo)}</Chip>
-            {thermo.value !== null && (
-              <span className="text-xs tabular-nums text-slate-300">
-                {t('pmThermoValue')}: {formatPercent(thermo.value, lang)}
-              </span>
-            )}
-          </span>
-        </div>
-        <MarketThermometer reading={thermo} cfg={cfg} />
-        {thermo.conflict && <p className="text-[11px] text-warning-400">{t('pmThermoConflict')}</p>}
-        <p className="text-[10px] text-slate-500 leading-4">{t('pmThermoHint')}</p>
-      </div>
-
-      {/* ── دماسنج ۲: درصد روز BTC + منطق «کدام سیگنال معتبر است؟» ── */}
-      <div className="rounded-lg bg-surface-100/60 p-2.5 space-y-2">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <p className="text-xs font-semibold text-slate-200">
-            {lang === 'fa' ? 'دماسنج درصد روز BTC' : 'BTC day-% thermometer'}
-          </p>
-          <span className="flex items-center gap-1.5">
-            <Chip tone={thermoTone(dayThermo)}>{label(dayThermo)}</Chip>
-            {dayPct !== null && (
-              <span className="text-sm font-bold tabular-nums text-slate-100">
-                {formatPercent(dayPct, lang)}
-              </span>
-            )}
-          </span>
-        </div>
-
-        <MarketThermometer reading={dayThermo} cfg={cfg} />
-
-        {/* درصد فعلی بیت‌کوین از شروع روز — زیر دماسنج */}
-        <div className="rounded-md border border-surface-200/80 bg-surface-100/40 px-2.5 py-2 space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500">
-              {lang === 'fa' ? 'درصد فعلی BTC از ابتدای روز معاملاتی' : 'Current BTC % since trading-day open'}
-            </span>
-            <span
-              className={`text-sm font-bold tabular-nums ${
-                dayPct === null
-                  ? 'text-slate-500'
-                  : dayPct > 0
-                    ? 'text-success-400'
-                    : dayPct < 0
-                      ? 'text-error-400'
-                      : 'text-slate-200'
-              }`}
-            >
-              {dayPct === null ? '—' : formatPercent(dayPct, lang)}
-            </span>
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-base font-bold text-slate-100">{o.base_asset}</span>
+            <QuoteChip quote={quoteOf(o.symbol)} />
+            <Chip>{o.timeframe}</Chip>
           </div>
-
-          {/* کلاس روز + انتخاب طبق تنظیمات selection */}
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] leading-4">
-            {dayClass != null ? (
-              <>
-                <span className="text-slate-500">{t('pmDayType')}:</span>
-                <span className="font-medium text-slate-200">{classLabel(dayClass)}</span>
-                <span className="text-slate-600">·</span>
-                <span className="text-slate-500">{t('pmSelection')}:</span>
-                <Chip tone={PICK_TONE[settingsPick] ?? PICK_TONE.WAIT}>
-                  {settingsPick === 'original'
-                    ? t('pmSelOriginal')
-                    : settingsPick === 'reverse'
-                      ? t('pmSelReverse')
-                      : settingsPick === 'none'
-                        ? t('pmSelNone')
-                        : t('pmUseWait')}
-                </Chip>
-              </>
-            ) : (
-              <span className="text-slate-500">
-                {live.info.state === 'PENDING' ? t('pmPending') : t('pmNoDay')}
-              </span>
-            )}
-            {live.info.deadHours && (
-              <>
-                <span className="text-slate-600">·</span>
-                <span className="text-slate-500">{t('pmDead')}:</span>
-                <span className="text-slate-300">{deadPickHint()}</span>
-              </>
-            )}
-          </div>
-
-          {/* جدول کوچک همان منطق تنظیمات (فقط نمایش وضعیت فعلی) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
-            {([
-              'VERY_STRONG',
-              'STRONG',
-              'POWER',
-              'MIXED',
-              'NEUTRAL',
-            ] as DayClass[]).map((c) => {
-              const pick = cfg.selection[c];
-              const active = dayClass === c && !live.info.deadHours;
-              const activeDead =
-                live.info.deadHours &&
-                dayClass === c &&
-                (cfg.selection.DEAD === 'byClass' || cfg.selection.DEAD === pick);
-              const isActive = active || activeDead;
-              return (
-                <div
-                  key={c}
-                  className={`rounded px-1.5 py-1 text-[10px] leading-4 border ${
-                    isActive
-                      ? 'border-primary-500/40 bg-primary-500/10 text-slate-100'
-                      : 'border-transparent text-slate-500'
-                  }`}
-                >
-                  <span className="font-medium">{classLabel(c)}</span>
-                  <span className="opacity-80">
-                    {' → '}
-                    {pick === 'original'
-                      ? t('pmSelOriginal')
-                      : pick === 'reverse'
-                        ? t('pmSelReverse')
-                        : t('pmSelNone')}
-                  </span>
-                </div>
-              );
-            })}
-            <div
-              className={`rounded px-1.5 py-1 text-[10px] leading-4 border ${
-                live.info.deadHours
-                  ? 'border-primary-500/40 bg-primary-500/10 text-slate-100'
-                  : 'border-transparent text-slate-500'
-              }`}
-            >
-              <span className="font-medium">{t('pmDead')}</span>
-              <span className="opacity-80">{' → '}{deadPickHint()}</span>
-            </div>
+          <div className="flex items-center gap-2 mt-1.5 flex-wrap">
+            <span className={isBuy ? 'signal-buy' : 'signal-sell'}>{isBuy ? t('buy') : t('asShort')}</span>
+            <Chip tone={STATUS_TONE[trade.status]}>{t(`pmSt${trade.status}`)}</Chip>
+            {trade.liquidated && <Chip tone="bg-error-500/20 text-error-400">{t('pmLiquidated')}</Chip>}
           </div>
         </div>
-
-        <p className="text-[10px] text-slate-500 leading-4">
-          {lang === 'fa'
-            ? 'این دماسنج فقط درصد حرکت BTC از ۰۳:۳۰ تهران تا الان است. کلاس روز و «کدام سیگنال معتبر است» دقیقاً از همان آستانه‌ها و جدول انتخاب تنظیمات میکس محاسبه می‌شود.'
-            : 'This thermometer is only the BTC move from 03:30 Tehran until now. Day class and “which signal counts” use the same thresholds and selection table as Mix settings.'}
-        </p>
+        <div className="text-end shrink-0 space-y-0.5">
+          <ScoreBar score={o.score} />
+          {decided && trade.pnlPct !== null
+            ? <p className={`text-sm font-semibold tabular-nums ${tone(trade.pnlPct)}`}>{formatPercent(trade.pnlPct, lang)}</p>
+            : <p className="text-sm text-slate-500">—</p>}
+          {decided && trade.netUsd !== null && <p className={`text-[11px] tabular-nums ${tone(trade.netUsd)}`}>{signed(trade.netUsd)} USDT</p>}
+        </div>
       </div>
 
-      <div className={`rounded-lg border p-3 ${PICK_TONE[live.pick] || PICK_TONE.WAIT}`}>
-        <p className="text-sm font-semibold">{pickLabel(live.pick)}</p>
-        {live.approximate && <p className="text-[11px] mt-1 opacity-80">{t('pmApprox')}</p>}
-        {live.info.deadHours && <p className="text-[11px] mt-1 opacity-80">{t('pmBasedOnDead')}</p>}
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-3 gap-y-2 rounded-lg bg-surface-100/60 p-2.5">
+        <Metric label={t('pmEntryUsed')} value={p(trade.entry ?? s.entry)} tone="text-primary-300" />
+        <Metric label={t('pmExit')} value={trade.status === 'OPEN' ? '—' : p(trade.exit)} />
+        <div className="col-span-2 sm:col-span-1 min-w-0">
+          <Metric label={t('rpEntryZone')} value={s.zoneLow != null && s.zoneHigh != null ? `${p(s.zoneLow)} – ${p(s.zoneHigh)}` : '—'} />
+        </div>
+        <Metric label={t('stopLoss')} value={p(s.stop)} tone="text-error-400" />
+        <Metric label={t('asTarget')} value={p(s.target)} tone="text-success-400" />
+        <Metric label="R" value={decided ? signed(trade.r) : '—'} tone={decided ? tone(trade.r) : undefined} />
+        <Metric label={t('rpRrNet')} value={n(s.rrNet)} />
+        <Metric label={t('rpRrGross')} value={n(s.rrGross)} />
+        <Metric label={t('rpLeverage')} value={`${formatNumber(s.leverage, lang, 0)}x`} tone="text-warning-400" />
+        <Metric label={t('rpRiskUsd')} value={n(s.riskUsd)} />
+        <Metric label={t('rpNotional')} value={n(s.notional)} />
+        <Metric label={t('rpMargin')} value={n(s.margin)} />
+        <Metric label={t('rpLiq')} value={s.liq == null ? '—' : `≈ ${p(s.liq)}`} tone="text-warning-400" />
+        <Metric label={t('pmNetPnlUsd')} value={decided ? signed(trade.netUsd) : '—'} tone={decided ? tone(trade.netUsd) : undefined} />
+        <Metric label={t('pmRoi')} value={decided && trade.roiPct !== null ? formatPercent(trade.roiPct, lang) : '—'} tone={decided ? tone(trade.roiPct) : undefined} />
+        {quality !== null && <Metric label={t('pmQuality')} value={<span className={qualityTone(quality)}>{formatNumber(quality, lang, 0)}٪</span>} />}
       </div>
-    </Card>
+
+      <div className="border-t border-surface-200 pt-2 flex items-center justify-between gap-2">
+        <TimeStamp value={o.candle_close_time ?? o.signal_at} label={t('rpSignalTime')} compact />
+        <span className="flex items-center gap-2 shrink-0">
+          <span className="text-[10px] text-slate-500">{t(`pmSource${trade.source}`)}</span>
+          <span className="text-xs text-primary-400">{t('rpOpenDetails')}</span>
+        </span>
+      </div>
+    </Link>
   );
 }
+
+export const PowerMixSignalCard = memo(CardImpl);
