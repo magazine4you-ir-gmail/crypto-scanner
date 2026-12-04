@@ -41,6 +41,7 @@ import {
   loadLocalOverride,
   saveLocalOverride,
   DEFAULT_POWER_MIX_CONFIG,
+  reversalEnabled,
   type PowerMixConfig,
 } from '@/powerMix/config';
 import { createDayAnalyzer, type BtcCandle } from '@/powerMix/dayPower';
@@ -69,7 +70,7 @@ type Sort = 'all' | 'newest' | 'score' | 'rank';
 
 const PAGE = 40;
 const LIVE_MS = 60_000; // مثل AutoScan
-const DAY_FILTERS: DayFilter[] = ['ALL', 'VERY_STRONG', 'STRONG', 'POWER', 'MIXED', 'NEUTRAL', 'DEAD', 'PENDING'];
+const DAY_FILTERS: DayFilter[] = ['ALL', 'VERY_STRONG', 'STRONG', 'POWER', 'MIXED', 'NEUTRAL', 'DEAD', 'REVERSAL', 'PENDING'];
 
 export function PowerMixPage() {
   const { t, lang } = useSettings();
@@ -326,21 +327,16 @@ export function PowerMixPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [idsKey]);
 
-  const openTrade = useCallback(
-    (trade: MixTrade) => {
-      const o = trade.outcome;
-      if (trade.side === 'reverse') {
-        navigate(
-          isReversePlusEnabled()
-            ? `/reverse-plus/signal/${encodeURIComponent(o.id)}`
-            : `/asset/${o.symbol}?tf=${encodeURIComponent(o.timeframe)}&outcome=${encodeURIComponent(o.id)}&reverse=1`,
-        );
-      } else {
-        navigate(`/original-plus/signal/${encodeURIComponent(o.id)}`);
-      }
-    },
-    [navigate],
-  );
+  /** Detail-page URL of a trade. The card renders it as a real <a href>, so it can be opened in a new tab (right-click / Ctrl+click). */
+  const hrefOf = useCallback((trade: MixTrade): string => {
+    const o = trade.outcome;
+    if (trade.side === 'reverse') {
+      return isReversePlusEnabled()
+        ? `/reverse-plus/signal/${encodeURIComponent(o.id)}`
+        : `/asset/${o.symbol}?tf=${encodeURIComponent(o.timeframe)}&outcome=${encodeURIComponent(o.id)}&reverse=1`;
+    }
+    return `/original-plus/signal/${encodeURIComponent(o.id)}`;
+  }, []);
 
   const header = (
     <div className="flex items-center gap-3 min-w-0">
@@ -379,8 +375,8 @@ export function PowerMixPage() {
     { key: 'EXPIRED', label: `${t('slExpired')} (${formatNumber(statusCounts.EXPIRED, lang, 0)})` },
   ];
   const dayLabel = (f: DayFilter) =>
-    f === 'ALL' ? t('pmAllDays') : f === 'DEAD' ? t('pmDead') : f === 'PENDING' ? t('pmPending') : t(`pmClass${f}`);
-  const dayFilters = cfg.strongPct > 0 ? DAY_FILTERS : DAY_FILTERS.filter((f) => f !== 'STRONG');
+    f === 'ALL' ? t('pmAllDays') : f === 'DEAD' ? t('pmDead') : f === 'REVERSAL' ? t('pmRvChip') : f === 'PENDING' ? t('pmPending') : t(`pmClass${f}`);
+  const dayFilters = DAY_FILTERS.filter((f) => (f !== 'STRONG' || cfg.strongPct > 0) && (f !== 'REVERSAL' || reversalEnabled(cfg)));
   const focusKey = range.from !== null && range.from === range.to ? range.from : null;
   const usd = (v: number) => `${v >= 0 ? '+' : ''}${formatNumber(v, lang, 2)}`;
 
@@ -773,7 +769,7 @@ export function PowerMixPage() {
                             cfg={publicCfg}
                             prefs={prefs}
                             st={trade.side === 'reverse' ? evals.get(row.reverse.id)?.signalTime ?? null : null}
-                            onOpen={openTrade}
+                            href={hrefOf(trade)}
                           />
                         </div>
                       );
