@@ -1,4 +1,5 @@
 import { memo, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { quoteOf } from '@engine';
 import { QuoteChip } from '@/components/Quote';
 import { ScoreBar } from '@/components/Badges';
@@ -29,7 +30,8 @@ interface Props {
   prefs: ScenarioPrefs;
   /** Reverse Plus SIGNAL_TIME evaluation (reverse side only; enrichment: entry quality) */
   st?: PlusEvaluation | null;
-  onOpen: (trade: MixTrade) => void;
+  /** where the signal's detail page lives — the card is a REAL link, so right-click / Ctrl+click / middle-click open it in a new tab */
+  href: string;
 }
 
 /**
@@ -37,7 +39,7 @@ interface Props {
  * header = symbol / timeframe / direction / status · score · net P&L %; body = the same metric grid for both sides.
  * The numbers come from `MixTrade` (one model for both sides) and `computeSignalSummary` (executable plan figures).
  */
-function CardImpl({ trade, cfg, prefs, st = null, onOpen }: Props) {
+function CardImpl({ trade, cfg, prefs, st = null, href }: Props) {
   const { t, lang } = useSettings();
   const o = trade.outcome;
   const s = useMemo(
@@ -52,9 +54,9 @@ function CardImpl({ trade, cfg, prefs, st = null, onOpen }: Props) {
   const quality = trade.side === 'reverse' && st?.quality_score != null ? Math.round(st.quality_score) : null;
 
   return (
-    <button
-      onClick={() => onOpen(trade)}
-      className="card w-full text-start p-3 space-y-3 active:bg-surface-100 hover:bg-surface-100/80 transition-colors"
+    <Link
+      to={href}
+      className="card block w-full text-start p-3 space-y-3 active:bg-surface-100 hover:bg-surface-100/80 transition-colors"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -106,7 +108,7 @@ function CardImpl({ trade, cfg, prefs, st = null, onOpen }: Props) {
           <span className="text-xs text-primary-400">{t('rpOpenDetails')}</span>
         </span>
       </div>
-    </button>
+    </Link>
   );
 }
 
