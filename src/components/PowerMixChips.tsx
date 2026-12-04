@@ -20,6 +20,7 @@ export function DayChips({ info }: { info: SignalDayInfo }) {
       {info.state === 'PENDING' && <Chip tone="bg-warning-500/20 text-warning-400">{t('pmPending')}</Chip>}
       {info.state === 'PENDING' && info.tendency && <Chip>{t(`pmTend${info.tendency}`)}</Chip>}
       {info.state === 'NO_DATA' && <Chip tone="bg-surface-200 text-slate-500">{t('pmNoDay')}</Chip>}
+      {info.reversal?.active && <Chip tone="bg-primary-500/20 text-primary-300">{t('pmRvChip')}</Chip>}
       {info.deadHours && <Chip tone="bg-surface-200 text-slate-400">{t('pmDead')}</Chip>}
       {info.lowVolume && <Chip tone="bg-warning-500/10 text-warning-400">{t('pmLowVolume')}</Chip>}
     </div>
