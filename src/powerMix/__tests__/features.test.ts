@@ -60,7 +60,9 @@ describe('thermometer', () => {
     expect(readThermo({ londonPct: -3, usPct: -3, dayMovePct: -5, deadHours: false }, lv)).toMatchObject({ zone: 'EXTREME', direction: 'BEAR' });
     expect(readThermo({ londonPct: 0.2, usPct: 0.1, dayMovePct: 0, deadHours: false }, lv)).toMatchObject({ zone: 'NEUTRAL', direction: 'FLAT' });
     expect(readThermo({ londonPct: 2, usPct: -2, dayMovePct: 0, deadHours: false }, lv)).toMatchObject({ zone: 'NEUTRAL', conflict: true });
-    expect(readThermo({ londonPct: 5, usPct: null, dayMovePct: 1.6, deadHours: true }, lv).value).toBe(1.6); // dead hours use the day move
+    expect(readThermo({ londonPct: 5, usPct: null, dayMovePct: 1.6, deadHours: true }, lv).value).toBe(5); // sessions that exist count, even after hours
+    expect(readThermo({ londonPct: null, usPct: null, dayMovePct: 1.6, deadHours: true }, lv)).toMatchObject({ value: 1.6, source: 'DAY' }); // no session yet -> day move
+    expect(readThermo({ londonPct: 2, usPct: 2, dayMovePct: 1.6, deadHours: false }, lv, 'day')).toMatchObject({ value: 1.6, source: 'DAY' }); // thermometer 2
     expect(readThermo({ londonPct: null, usPct: null, dayMovePct: null, deadHours: false }, lv).value).toBeNull();
   });
   it('needle stays inside the scale', () => {
