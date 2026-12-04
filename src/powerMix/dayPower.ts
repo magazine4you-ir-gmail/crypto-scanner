@@ -20,7 +20,7 @@ import {
   DAY_MS, MINUTE_MS, roundToSecond,
   cryptoDayStart, cryptoDayKey, cryptoCalendarStart,
 } from './tehranTime';
-import { selectionFor, type DayClass, type PowerMixConfig, type SidePick } from './config';
+import { reversalEnabled, reversalPeakLevel, selectionFor, type DayClass, type PowerMixConfig, type SidePick } from './config';
 
 export interface BtcCandle {
   openTime: number;
@@ -41,6 +41,30 @@ export type DayState = 'FINAL' | 'PENDING' | 'NO_DATA';
 export type Tendency = 'UP' | 'DOWN' | 'FLAT';
 export type ClassifyMode = 'locked' | 'executable';
 
+/** The day's recorded extreme (BTC high / low versus the crypto-day open) as known at a moment. */
+export interface DayPeak {
+  /** signed % of the larger excursion: > 0 = the day's high, < 0 = the day's low */
+  pct: number;
+  /** open time (UTC ms) of the candle that made it */
+  atMs: number;
+  /** +1 up-move, -1 down-move */
+  dir: 1 | -1;
+}
+
+/** State of the strong reversal point of a signal's day, as known at the signal's time. */
+export interface ReversalInfo {
+  /** the recorded extreme of the day so far */
+  peak: DayPeak;
+  /** reference the pullback is measured from (auto = the recorded extreme, manual = the user's level) */
+  refPct: number;
+  /** the move had reached the strong level (auto: recorded extreme >= level; manual: the day touched the level) */
+  qualifies: boolean;
+  /** pullback from the reference in % points (> 0 = price has come back); null when the price is unknown */
+  retracePct: number | null;
+  /** qualifies AND pulled back by at least the configured retrace */
+  active: boolean;
+}
+
 export interface SignalDayInfo {
   dayKey: string;
   /** UTC ms of crypto-day open (00:00 UTC / 03:30 Tehran) */
@@ -57,6 +81,8 @@ export interface SignalDayInfo {
   dayMovePct: number | null;
   /** PENDING only: where the day is heading right now */
   tendency: Tendency | null;
+  /** strong reversal point at the signal's time; null while the feature is off or the day has no open candle */
+  reversal: ReversalInfo | null;
 }
 
 export interface DayReport {
@@ -84,6 +110,20 @@ export interface LiveStatus {
   pick: SidePick | 'WAIT';
   /** true when the pick can still change before the US window locks (locked mode still pending) */
   approximate: boolean;
+  /** the day's recorded extreme so far (always recorded, whether or not the reversal pick is on) */
+  dayPeak: DayPeak | null;
+  /** strong reversal point right now (null while the feature is off) */
+  reversal: ReversalInfo | null;
+}
+
+/**
+ * When the strong reversal point governs this signal, the side it picks; otherwise null (the day class / dead hours decide).
+ * Needs no final day class: the point depends only on the day's candles up to the signal.
+ */
+export function reversalPickOf(info: Pick<SignalDayInfo, 'reversal'>, cfg: PowerMixConfig): SidePick | null {
+  if (!reversalEnabled(cfg) || !info.reversal?.active) return null;
+  const p = cfg.selection.REVERSAL;
+  return p === 'byClass' ? null : p;
 }
 
 interface WindowStats { movePct: number | null; complete: boolean; missing: boolean; volume: number }
@@ -92,6 +132,17 @@ export function buildIndex(candles: BtcCandle[]): Map<number, BtcCandle> {
   const m = new Map<number, BtcCandle>();
   for (const c of candles) if (Number.isFinite(c.openTime) && Number.isFinite(c.open) && Number.isFinite(c.close)) m.set(c.openTime, c);
   return m;
+}
+
+/**
+ * The day's strength from its two sessions: |London + US| when both moved the SAME way, otherwise the larger single session.
+ * (A conflicting day is never summed — the two moves would cancel.)
+ */
+export function sessionMagnitude(londonPct: number | null, usPct: number | null): { magnitude: number; aligned: boolean } {
+  const both = londonPct !== null && usPct !== null && londonPct !== 0 && usPct !== 0;
+  const aligned = both && Math.sign(londonPct as number) === Math.sign(usPct as number);
+  const magnitude = aligned ? Math.abs((londonPct as number) + (usPct as number)) : Math.max(Math.abs(londonPct ?? 0), Math.abs(usPct ?? 0));
+  return { magnitude, aligned };
 }
 
 /**
@@ -106,11 +157,9 @@ export function buildIndex(candles: BtcCandle[]): Map<number, BtcCandle> {
 export function classifyWindows(londonPct: number | null, usPct: number | null, thresholdPct: number, strongPct = 0): DayClass {
   const l = londonPct !== null && Math.abs(londonPct) >= thresholdPct - EPS;
   const u = usPct !== null && Math.abs(usPct) >= thresholdPct - EPS;
-  const both = londonPct !== null && usPct !== null && londonPct !== 0 && usPct !== 0;
-  const aligned = both && Math.sign(londonPct as number) === Math.sign(usPct as number);
+  const { magnitude, aligned } = sessionMagnitude(londonPct, usPct);
   if (l && u && !aligned) return 'MIXED';
   if (strongPct > 0) {
-    const magnitude = aligned ? Math.abs((londonPct as number) + (usPct as number)) : Math.max(Math.abs(londonPct ?? 0), Math.abs(usPct ?? 0));
     if (magnitude >= strongPct - EPS) return aligned ? 'VERY_STRONG' : 'STRONG';
     return l || u ? 'POWER' : 'NEUTRAL';
   }
@@ -195,6 +244,42 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
     return ms - cryptoStart < STEP_MS ? 0 : null;
   };
 
+  /**
+   * The day's recorded extreme: the highest high / lowest low of the crypto day versus its open, over the candles known at `ms`
+   * (same visibility rule as the window stats: a candle still forming at a PAST moment is never used; at "now" it is the live candle).
+   * The larger of the two excursions is "the day's peak". Recorded automatically from the candles — nothing is stored.
+   */
+  const dayPeakAt = (cryptoStart: number, ms: number): DayPeak | null => {
+    const open = idx.get(cryptoStart)?.open;
+    if (!open || !(open > 0)) return null;
+    const asOf = Math.min(ms, nowMs);
+    let hi = 0, lo = 0, hiAt = cryptoStart, loAt = cryptoStart;
+    for (let t = cryptoStart; t < asOf && t < cryptoStart + DAY_MS; t += STEP_MS) {
+      if (t + STEP_MS > asOf && asOf < nowMs) break;
+      const c = idx.get(t);
+      if (!c) continue;
+      const up = ((c.high - open) / open) * 100;
+      const down = ((c.low - open) / open) * 100;
+      if (up > hi) { hi = up; hiAt = t; }
+      if (down < lo) { lo = down; loAt = t; }
+    }
+    return hi >= -lo ? { pct: hi, atMs: hiAt, dir: 1 } : { pct: lo, atMs: loAt, dir: -1 };
+  };
+
+  /** Strong reversal point at `ms` (null while the feature is off or there is no open candle). Uses only what is known at `ms`. */
+  const reversalAt = (cryptoStart: number, ms: number): ReversalInfo | null => {
+    if (!reversalEnabled(cfg)) return null;
+    const peak = dayPeakAt(cryptoStart, ms);
+    if (!peak) return null;
+    const level = reversalPeakLevel(cfg);
+    const manual = cfg.reversal.peakMode === 'manual';
+    const qualifies = Math.abs(peak.pct) >= level - EPS;
+    const refPct = manual ? peak.dir * level : peak.pct;
+    const mv = dayMovePct(cryptoStart, ms);
+    const retracePct = mv === null ? null : Math.abs(refPct) - peak.dir * mv;
+    return { peak, refPct, qualifies, retracePct, active: qualifies && retracePct !== null && retracePct >= cfg.reversal.retracePct - EPS };
+  };
+
   const volumeBaseline = (calDayStart: number): number | null => {
     const vols: number[] = [];
     for (let k = 1; k <= BASELINE_DAYS; k++) {
@@ -255,9 +340,11 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
       lowVolume: isLowVolume(calDayStart, nowMs),
       londonPct: w.london.movePct,
       usPct: w.us.movePct,
+      reversal: reversalAt(cryptoStart, T),
     };
 
-    if (dead) return classifyDeadOrNoData(base, cryptoStart, T);
+    // dead hours: classic = class from the move since day open; with `deadUsesDayClass` and both sessions closed = the real day class
+    if (dead && !(cfg.deadUsesDayClass && w.london.complete && w.us.complete)) return classifyDeadOrNoData(base, cryptoStart, T);
 
     if (w.london.complete && w.us.complete) {
       return {
@@ -305,20 +392,22 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
       lowVolume: isLowVolume(calDayStart, asOf),
       londonPct: w.london.movePct,
       usPct: w.us.movePct,
+      reversal: reversalAt(cryptoStart, T),
     };
 
-    if (dead) return classifyDeadOrNoData(base, cryptoStart, T);
+    if (dead && !(cfg.deadUsesDayClass && w.london.complete && w.us.complete)) return classifyDeadOrNoData(base, cryptoStart, T);
 
     // a window that is already closed at T but has a gap in its candles can never be guessed -> NO_DATA (same rule as locked mode)
     if (w.london.missing || w.us.missing) {
       return { ...base, state: 'NO_DATA', dayClass: null, dayMovePct: null, tendency: null };
     }
 
-    const londonDone = w.london.complete ? w.london.movePct : null;
-    const usDone = w.us.complete ? w.us.movePct : null;
+    // `partialWindows`: a window that has started counts with its move SO FAR (known at T) — otherwise only closed windows count
+    const londonDone = w.london.complete || (cfg.partialWindows && !dead) ? w.london.movePct : null;
+    const usDone = w.us.complete || (cfg.partialWindows && !dead) ? w.us.movePct : null;
 
-    // at least one window is closed at T: classify with what is closed (US still open / not started -> only London counts)
-    if (w.london.complete || w.us.complete) {
+    // at least one window counts at T: classify with it (US still open / not started -> only London counts)
+    if (londonDone !== null || usDone !== null) {
       return {
         ...base,
         state: 'FINAL',
@@ -372,7 +461,10 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
     let pick: LiveStatus['pick'] = 'WAIT';
     let approximate = false;
 
-    if (infoExec.state === 'FINAL' && infoExec.dayClass) {
+    const rvPick = reversalPickOf(infoExec, cfg);
+    if (rvPick !== null) {
+      pick = rvPick; // a strong reversal point is known right now: nothing to wait for
+    } else if (infoExec.state === 'FINAL' && infoExec.dayClass) {
       pick = selectionFor(cfg, infoExec.dayClass, infoExec.deadHours);
       approximate = infoLocked.state === 'PENDING';
     } else if (infoLocked.state === 'PENDING' && infoLocked.tendency) {
@@ -391,10 +483,12 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
       usComplete: w.us.complete,
       pick,
       approximate,
+      dayPeak: dayPeakAt(cryptoDayStart(nowMs), nowMs),
+      reversal: infoExec.reversal,
     };
   }
 
-  return { classify, classifyLocked, classifyExecutable, dayReport, live, candleCount: idx.size };
+  return { classify, classifyLocked, classifyExecutable, dayReport, dayPeakAt, live, candleCount: idx.size };
 }
 
 export type DayAnalyzer = ReturnType<typeof createDayAnalyzer>;
