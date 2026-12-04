@@ -9,8 +9,12 @@ import {
   type DayClass,
   type DeadPick,
   type PowerMixConfig,
+  type ReversalPeakMode,
   type SidePick,
+  reversalEnabled,
+  reversalPeakLevel,
 } from '@/powerMix/config';
+import { dayOf } from '@/powerMix/mix';
 import { formatHHMM } from '@/powerMix/tehranTime';
 import {
   ALL_TUNE_METRICS,
@@ -58,7 +62,7 @@ function pickLabel(t: (k: string) => string, p: string) {
 }
 
 function bucketTitle(t: (k: string) => string, key: BucketTune['key']) {
-  return key === 'DEAD' ? t('pmSelDead') : t(`pmClass${key}`);
+  return key === 'DEAD' ? t('pmSelDead') : key === 'REVERSAL' ? t('pmReversal') : t(`pmClass${key}`);
 }
 
 /** Global defaults come from the DB; this panel stores a PERSONAL override in this browser only (never sent anywhere). */
@@ -77,6 +81,8 @@ export function PowerMixSettingsPanel({
   const [thr, setThr] = useState(String(value.thresholdPct));
   const [strong, setStrong] = useState(String(value.strongPct));
   const [vol, setVol] = useState(String(value.lowVolumeRatio));
+  const [rvPeak, setRvPeak] = useState(String(value.reversal.peakPct));
+  const [rvRetrace, setRvRetrace] = useState(String(value.reversal.retracePct));
   const [tune, setTune] = useState<AutoTuneResult | null>(null);
   const [tuneError, setTuneError] = useState<string | null>(null);
   const [metricsOpen, setMetricsOpen] = useState(false);
@@ -87,6 +93,8 @@ export function PowerMixSettingsPanel({
     setThr(String(value.thresholdPct));
     setStrong(String(value.strongPct));
     setVol(String(value.lowVolumeRatio));
+    setRvPeak(String(value.reversal.peakPct));
+    setRvRetrace(String(value.reversal.retracePct));
   }, [value]);
 
   const num = (v: string) => (v.trim() === '' ? 0 : Number(v.replace(',', '.')));
@@ -96,9 +104,22 @@ export function PowerMixSettingsPanel({
       thresholdPct: Number(thr.replace(',', '.')),
       strongPct: num(strong),
       lowVolumeRatio: Number(vol.replace(',', '.')),
+      reversal: { ...draft.reversal, peakPct: num(rvPeak), retracePct: Number(rvRetrace.replace(',', '.')) },
     }),
-    [draft, thr, strong, vol],
+    [draft, thr, strong, vol, rvPeak, rvRetrace],
   );
+  const rvOn = reversalEnabled(candidate);
+
+  // how many signals of the current date range / mode fall in each class (so a setting that never applies is visible)
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { REVERSAL: 0 };
+    for (const r of rows ?? []) {
+      const d = dayOf(r, mixMode);
+      if (d.state === 'FINAL' && d.dayClass) c[d.dayClass] = (c[d.dayClass] ?? 0) + 1;
+      if (d.reversal?.active) c.REVERSAL++;
+    }
+    return c;
+  }, [rows, mixMode]);
   const strongOn = candidate.strongPct > 0;
   const valid = isValidConfig(candidate);
   const canTune = Boolean(rows && tradesOf && rows.length > 0);
@@ -111,6 +132,9 @@ export function PowerMixSettingsPanel({
     setDraft((d) => ({ ...d, selection: { ...d.selection, [c]: v } }));
   const setDeadPick = (v: DeadPick) =>
     setDraft((d) => ({ ...d, selection: { ...d.selection, DEAD: v } }));
+  const setReversalPick = (v: DeadPick) =>
+    setDraft((d) => ({ ...d, selection: { ...d.selection, REVERSAL: v } }));
+  const setRvMode = (m: ReversalPeakMode) => setDraft((d) => ({ ...d, reversal: { ...d.reversal, peakMode: m } }));
 
   const toggleMetric = (m: TuneMetric) => {
     setMetrics((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
@@ -284,7 +308,17 @@ export function PowerMixSettingsPanel({
                     key={c}
                     className={`flex items-center justify-between gap-2 rounded-lg bg-surface-100/60 px-3 py-2 ${off ? 'opacity-50' : ''}`}
                   >
-                    <span className="text-sm text-slate-200">{t(`pmClass${c}`)}</span>
+                    <span className="min-w-0">
+                      <span className="block text-sm text-slate-200">
+                        {t(`pmClass${c}`)}
+                        <span className="ms-1.5 text-[10px] tabular-nums text-slate-500">
+                          {formatNumber(counts[c] ?? 0, lang, 0)} {t('pmClassCount')}
+                        </span>
+                      </span>
+                      {(c === 'VERY_STRONG' || c === 'MIXED') && (
+                        <span className="block text-[10px] text-slate-500 leading-4">{t(`pmClassHint${c}`)}</span>
+                      )}
+                    </span>
                     <select
                       className="input-field text-sm !w-auto"
                       value={draft.selection[c]}
@@ -315,6 +349,88 @@ export function PowerMixSettingsPanel({
                   <option value="none">{t('pmSelNone')}</option>
                 </select>
               </div>
+
+              {/* ── نقطه بازگشت قوی ── */}
+              <div className="sm:col-span-2 rounded-lg bg-surface-100/60 px-3 py-2 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="min-w-0">
+                    <span className="block text-sm text-slate-200">
+                      {t('pmReversal')}
+                      <span className="ms-1.5 text-[10px] tabular-nums text-slate-500">
+                        {formatNumber(counts.REVERSAL ?? 0, lang, 0)} {t('pmClassCount')}
+                      </span>
+                    </span>
+                    <span className="block text-[11px] text-slate-500 leading-4">{t('pmReversalHint')}</span>
+                  </span>
+                  <select
+                    className="input-field text-sm !w-auto shrink-0"
+                    value={draft.selection.REVERSAL}
+                    onChange={(e) => setReversalPick(e.target.value as DeadPick)}
+                    aria-label={t('pmReversal')}
+                  >
+                    <option value="byClass">{t('pmRvOff')}</option>
+                    <option value="original">{t('pmSelOriginal')}</option>
+                    <option value="reverse">{t('pmSelReverse')}</option>
+                    <option value="none">{t('pmSelNone')}</option>
+                  </select>
+                </div>
+                <div className={`grid grid-cols-1 sm:grid-cols-3 gap-2 ${rvOn ? '' : 'opacity-50'}`}>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">{t('pmRvMode')}</span>
+                    <select
+                      className="input-field text-sm"
+                      value={draft.reversal.peakMode}
+                      onChange={(e) => setRvMode(e.target.value as ReversalPeakMode)}
+                    >
+                      <option value="auto">{t('pmRvAuto')}</option>
+                      <option value="manual">{t('pmRvManual')}</option>
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">
+                      {draft.reversal.peakMode === 'manual' ? t('pmRvPeakPctManual') : t('pmRvPeakPct')}
+                    </span>
+                    <input className="input-field text-sm" inputMode="decimal" value={rvPeak} onChange={(e) => setRvPeak(e.target.value)} />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">{t('pmRvRetrace')}</span>
+                    <input className="input-field text-sm" inputMode="decimal" value={rvRetrace} onChange={(e) => setRvRetrace(e.target.value)} />
+                  </label>
+                </div>
+                {rvOn && (
+                  <p className="text-[10px] text-slate-500">
+                    {formatPercent(reversalPeakLevel(candidate), lang)} → −{formatPercent(candidate.reversal.retracePct, lang)}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* ── تکمیل «خیلی قوی» و «جهت‌های مخالف» ── */}
+            <div className="space-y-1.5 rounded-lg bg-surface-100/60 px-3 py-2">
+              <label className="flex items-start gap-2 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 rounded border-surface-300"
+                  checked={draft.partialWindows}
+                  onChange={(e) => setDraft((d) => ({ ...d, partialWindows: e.target.checked }))}
+                />
+                <span>
+                  {t('pmPartialWindows')}
+                  <span className="block text-[10px] text-slate-500 leading-4">{t('pmPartialWindowsHint')}</span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-xs text-slate-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 rounded border-surface-300"
+                  checked={draft.deadUsesDayClass}
+                  onChange={(e) => setDraft((d) => ({ ...d, deadUsesDayClass: e.target.checked }))}
+                />
+                <span>
+                  {t('pmDeadUsesDayClass')}
+                  <span className="block text-[10px] text-slate-500 leading-4">{t('pmDeadUsesDayClassHint')}</span>
+                </span>
+              </label>
             </div>
           </div>
 
@@ -365,7 +481,7 @@ export function PowerMixSettingsPanel({
 
           {!valid && (
             <p className="text-xs text-error-400">
-              {t('pmInvalid')} {t('pmInvalidStrong')}
+              {t('pmInvalid')} {t('pmInvalidStrong')} {t('pmRvInvalid')}
             </p>
           )}
           <div className="flex flex-wrap gap-2">
