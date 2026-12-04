@@ -21,3 +21,9 @@ select * from public.power_mix_config;
 -- update public.power_mix_config set threshold_pct = 1.5, strong_pct = 3, sel_strong = 'original', updated_at = now() where id;
 -- dead-hours signals get their own pick ('original' | 'reverse' | 'none' | 'byClass' = follow the day class):
 -- update public.power_mix_config set sel_dead = 'none', updated_at = now() where id;
+
+-- (needs migration 20261203000000) Strong reversal point ('byClass' = off). Example: auto peak, strong level 3 %, pullback 1 point, reverse side:
+-- update public.power_mix_config set sel_reversal = 'reverse', reversal_peak_mode = 'auto', reversal_peak_pct = 3, reversal_retrace_pct = 1, updated_at = now() where id;
+-- manual level (peak fixed at 4 %):  reversal_peak_mode = 'manual', reversal_peak_pct = 4
+-- complete "very strong" / "mixed direction":
+-- update public.power_mix_config set partial_windows = true, dead_uses_day_class = true, updated_at = now() where id;
