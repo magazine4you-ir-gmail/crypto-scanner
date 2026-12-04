@@ -155,8 +155,8 @@ export const powerMixTranslations: Dict = {
   pmZoneEXTREME: { fa: 'خیلی قوی', en: 'Very strong' },
   pmThermoConflict: { fa: 'لندن و آمریکا خلاف هم‌اند؛ دما صفر می‌شود ولی بازار آرام نیست.', en: 'London and US oppose each other: the value cancels out but the market is not quiet.' },
   pmThermoHint: {
-    fa: 'عدد = حرکت لندن + حرکت آمریکا (در ساعت مرده: حرکت از شروع روز). قرمز = نزولی، سبز = صعودی، وسط = خنثی؛ خط‌ها آستانه‌های تنظیمات هستند.',
-    en: 'Value = London move + US move (dead hours: move since day start). Red = bearish, green = bullish, middle = neutral; ticks are your threshold settings.',
+    fa: 'عدد = حرکت لندن + حرکت آمریکا (تا قبل از شروع پنجره‌ها: حرکت از شروع روز). قرمز = نزولی، سبز = صعودی، وسط = خنثی؛ خط‌ها آستانه‌های تنظیمات هستند.',
+    en: 'Value = London move + US move (before the windows start: move since day start). Red = bearish, green = bullish, middle = neutral; ticks are your threshold settings.',
   },
 
   // ---- calendar range --------------------------------------------------------------------------------
@@ -301,4 +301,43 @@ export const powerMixTranslations: Dict = {
   pmMetric_totalR: { fa: 'مجموع R', en: 'Total R' },
   pmMetric_maxDrawdown: { fa: 'بیشینهٔ افت (USDT)', en: 'Max drawdown (USDT)' },
   pmMetric_noEntry: { fa: 'بدون ورود', en: 'No entry' },
+
+  // ---- strong reversal point («نقطه بازگشت قوی») + completed day-class settings ------------------------------------
+  pmReversal: { fa: 'نقطه بازگشت قوی', en: 'Strong reversal point' },
+  pmReversalHint: {
+    fa: 'وقتی بیت‌کوین امروز حرکت قوی کرده (بیشترین درصد روز، خودکار ثبت می‌شود یا سطحی که دستی می‌گذارید) و به‌اندازهٔ «برگشت» از آن قله/دره برگشته، سیگنال‌های بعد از آن نقطه با همین انتخاب سنجیده می‌شوند. «طبق نوع روز» = غیرفعال. اولویت: نقطه بازگشت ← ساعت مرده ← نوع روز.',
+    en: 'When BTC made a strong move today (the day\'s highest % is recorded automatically, or a level you fix) and has pulled back by the "pullback" amount from that peak, signals after that point use this pick. "By day class" = off. Priority: reversal point > dead hours > day class.',
+  },
+  pmRvMode: { fa: 'ثبت قله / دره', en: 'Peak recording' },
+  pmRvAuto: { fa: 'خودکار (بیشترین درصد روز)', en: 'Automatic (day\'s highest %)' },
+  pmRvManual: { fa: 'دستی (سطح ثابت)', en: 'Manual (fixed level)' },
+  pmRvPeakPct: { fa: 'حداقل حرکت قوی (٪) — ۰ = مثل آستانهٔ «قوی»', en: 'Minimum strong move (%) — 0 = same as the Strong level' },
+  pmRvPeakPctManual: { fa: 'سطح دستی قله / دره (٪)', en: 'Manual peak level (%)' },
+  pmRvRetrace: { fa: 'برگشت از قله (٪ نقطه‌ای)', en: 'Pullback from the peak (% points)' },
+  pmRvInvalid: { fa: 'برگشت باید بین ۰٫۱ تا ۲۰ باشد؛ سطح دستی باید بزرگ‌تر از صفر باشد.', en: 'Pullback must be 0.1–20; a manual level must be above 0.' },
+  pmRvChip: { fa: 'نقطه بازگشت قوی', en: 'Strong reversal point' },
+  pmRvPeak: { fa: 'بیشترین درصد امروز', en: 'Day\'s highest %' },
+  pmRvPeakAt: { fa: 'ساعت ثبت', en: 'Recorded at' },
+  pmRvRetraceNow: { fa: 'برگشت فعلی', en: 'Pullback now' },
+  pmRvNeeded: { fa: 'لازم', en: 'needed' },
+  pmRvActive: { fa: 'فعال — سیگنال‌های الان با انتخاب «نقطه بازگشت قوی» سنجیده می‌شوند', en: 'Active — signals now follow the "strong reversal point" pick' },
+  pmRvWaiting: { fa: 'هنوز فعال نشده', en: 'Not active yet' },
+  pmRvNotStrong: { fa: 'حرکت امروز هنوز به سطح «قوی» نرسیده', en: 'Today\'s move has not reached the strong level yet' },
+  pmRvOff: { fa: 'غیرفعال (انتخاب: طبق نوع روز)', en: 'Off (pick: by day class)' },
+  pmPartialWindows: { fa: 'پنجره‌های در حال اجرا هم حساب شوند (حرکتِ تا لحظهٔ سیگنال)', en: 'Count windows still running (move up to the signal)' },
+  pmPartialWindowsHint: {
+    fa: 'در حالت «قابل اجرا»، «خیلی قوی» و «جهت‌های مخالف» فقط وقتی دیده می‌شدند که هر دو پنجره بسته شده بود. با این گزینه، حرکتِ آمریکا تا همان لحظه هم حساب می‌شود (بدون استفاده از آینده).',
+    en: 'In "executable" mode, "very strong" and "mixed direction" only appeared once BOTH windows had closed. With this on, the US move so far counts too (no future data used).',
+  },
+  pmDeadUsesDayClass: { fa: 'ساعت مرده بعد از بسته‌شدن لندن و آمریکا، نوع واقعی روز را بگیرد', en: 'Dead hours take the real day class once London and US are closed' },
+  pmDeadUsesDayClassHint: {
+    fa: 'قبلاً سیگنال‌های ساعت مرده (بعد از ۲۱:۳۰ تا ۰۳:۳۰) فقط با حرکت از ابتدای روز طبقه‌بندی می‌شدند و هرگز «خیلی قوی / جهت‌های مخالف» نمی‌شدند.',
+    en: 'Dead-hours signals (21:30–03:30) used to be classed by the move since day open only, so they were never "very strong / mixed direction".',
+  },
+  pmClassHintVERY_STRONG: { fa: 'لندن و آمریکا هر دو قوی و هم‌جهت (در حالت «قوی» فعال: مجموعشان به سطح قوی برسد).', en: 'London and US both strong in the SAME direction (with the Strong tier on: their sum reaches the strong level).' },
+  pmClassHintMIXED: { fa: 'لندن و آمریکا هر دو قوی ولی خلاف جهت هم.', en: 'London and US both strong but in OPPOSITE directions.' },
+  pmClassCount: { fa: 'سیگنال در این بازه', en: 'signals in range' },
+  pmOpenNewTabHint: { fa: 'کلیک راست / Ctrl+کلیک: باز شدن در تب جدید', en: 'Right-click / Ctrl+click: open in a new tab' },
+  pmThermoDayNote: { fa: 'هنوز لندن/آمریکا شروع نشده؛ فعلاً عدد = حرکت از ابتدای روز.', en: 'London/US have not started; for now the value = move since day open.' },
+  pmThermoDayTitle: { fa: 'دماسنج درصد روز BTC', en: 'BTC day-% thermometer' },
 };
