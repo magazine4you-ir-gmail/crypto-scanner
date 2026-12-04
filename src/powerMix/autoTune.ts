@@ -1,6 +1,7 @@
 // Power Mix — auto-tune selection from closed trades, multi-metric checklist (PURE).
-import { DAY_CLASSES, selectionFor, type DayClass, type DeadPick, type PowerMixConfig, type SidePick } from './config';
+import { DAY_CLASSES, reversalEnabled, selectionFor, type DayClass, type DeadPick, type PowerMixConfig, type SidePick } from './config';
 import { dayOf, type MixMode, type MixRow } from './mix';
+import { reversalPickOf } from './dayPower';
 import type { MixTrade, TradePair } from './tradeCalc';
 
 /** Metrics aligned with the Power Mix comparison / stats cards. */
@@ -79,7 +80,7 @@ export interface SideScore {
 }
 
 export interface BucketTune {
-  key: DayClass | 'DEAD';
+  key: DayClass | 'DEAD' | 'REVERSAL';
   best: SidePick | DeadPick;
   ranked: SideScore[];
   signals: number;
@@ -208,9 +209,13 @@ export function autoTuneSelection(
   metrics: TuneMetric[] = DEFAULT_TUNE_METRICS,
 ): AutoTuneResult {
   const metricsUse = metrics.length ? metrics : DEFAULT_TUNE_METRICS;
+  // rows at an active strong reversal point are governed by that pick (when it is on) and tuned in their own bucket
+  const rvOn = reversalEnabled(baseCfg);
+  const isRv = (r: MixRow) => rvOn && dayOf(r, mode).reversal?.active === true;
+  const rvRows = rows.filter(isRv);
   const finalRows = rows.filter((r) => {
     const d = dayOf(r, mode);
-    return d.state === 'FINAL' && d.dayClass;
+    return d.state === 'FINAL' && d.dayClass && !isRv(r);
   });
 
   const classPicks = { ...baseCfg.selection } as Record<DayClass, SidePick>;
@@ -277,6 +282,31 @@ export function autoTuneSelection(
     weak: Math.max(deadRanked.find((x) => x.pick === 'original')?.closed ?? 0, deadRanked.find((x) => x.pick === 'reverse')?.closed ?? 0) < MIN_CLOSED,
   });
 
+  // strong reversal point: original / reverse / none (only tuned while the feature is on; otherwise it stays off)
+  let reversalPick: DeadPick = baseCfg.selection.REVERSAL;
+  if (rvOn) {
+    const rvOrig: MixTrade[] = [];
+    const rvRev: MixTrade[] = [];
+    for (const r of rvRows) {
+      const tp = tradesOf(r);
+      rvOrig.push(tp.original);
+      rvRev.push(tp.reverse);
+    }
+    const rvRanked = rankCandidates(
+      [scoreTrades(rvOrig, 'original'), scoreTrades(rvRev, 'reverse'), scoreTrades([], 'none')],
+      metricsUse,
+    );
+    const rvBest = pickBest(rvRanked);
+    reversalPick = (rvBest.pick === 'byClass' ? 'none' : rvBest.pick) as DeadPick;
+    buckets.push({
+      key: 'REVERSAL',
+      best: reversalPick,
+      ranked: rvRanked,
+      signals: rvRows.length,
+      weak: Math.max(rvRanked.find((x) => x.pick === 'original')?.closed ?? 0, rvRanked.find((x) => x.pick === 'reverse')?.closed ?? 0) < MIN_CLOSED,
+    });
+  }
+
   const selection: PowerMixConfig['selection'] = {
     VERY_STRONG: classPicks.VERY_STRONG,
     STRONG: classPicks.STRONG,
@@ -284,13 +314,16 @@ export function autoTuneSelection(
     MIXED: classPicks.MIXED,
     NEUTRAL: classPicks.NEUTRAL,
     DEAD: deadPick,
+    REVERSAL: reversalPick,
   };
 
   const mixTrades: MixTrade[] = [];
-  for (const r of finalRows) {
+  const tunedCfg = { ...baseCfg, selection };
+  for (const r of [...finalRows, ...rvRows]) {
     const d = dayOf(r, mode);
-    if (!d.dayClass) continue;
-    const p = selectionFor({ ...baseCfg, selection }, d.dayClass, d.deadHours);
+    const rv = reversalPickOf(d, tunedCfg);
+    if (rv === null && !d.dayClass) continue;
+    const p = rv ?? selectionFor(tunedCfg, d.dayClass as DayClass, d.deadHours);
     const tp = tradesOf(r);
     if (p === 'original') mixTrades.push(tp.original);
     else if (p === 'reverse') mixTrades.push(tp.reverse);
@@ -301,7 +334,7 @@ export function autoTuneSelection(
     buckets,
     overall: scoreTrades(mixTrades, 'original'),
     mode,
-    totalSignals: finalRows.length,
+    totalSignals: finalRows.length + rvRows.length,
     metricsUsed: metricsUse,
   };
 }
