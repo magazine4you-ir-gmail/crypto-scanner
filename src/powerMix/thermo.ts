@@ -1,7 +1,8 @@
-// Power Mix — market "thermometer"
-// Primary value = BTC move from crypto-day open (03:30 Tehran) → simple & intuitive
-// Analytical layer = London + US session sum + conflict
-// PURE (no network, no storage).
+// Power Mix — market "thermometer" (PURE: no network, no storage).
+//   * Thermometer 1 (readThermo, basis 'auto')  = MARKET POWER: London move + US move (sessions that have started count with their move so far).
+//     Only while neither session has started does it fall back to the BTC move since day open (source = 'DAY').
+//   * Thermometer 2 (readThermo, basis 'day')   = the plain BTC % since the crypto-day open (03:30 Tehran).
+// They used to show the same number (the day move) because the value was always the day move; now they differ.
 
 import type { PowerMixConfig } from './config';
 import type { SignalDayInfo } from './dayPower';
@@ -13,6 +14,8 @@ export interface ThermoReading {
   value: number | null;
   /** Analytical: London + US net % */
   sessionSum: number | null;
+  /** what `value` is: the London+US sessions, the BTC move since day open, or nothing yet */
+  source: 'SESSIONS' | 'DAY' | 'NONE';
   zone: ThermoZone;
   direction: 'BULL' | 'BEAR' | 'FLAT';
   /** Both sessions strong and opposite direction */
@@ -39,12 +42,18 @@ export function primaryValue(info: Pick<SignalDayInfo, 'dayMovePct'>): number | 
   return info.dayMovePct;
 }
 
+export type ThermoBasis = 'auto' | 'day';
+
 export function readThermo(
   info: Pick<SignalDayInfo, 'londonPct' | 'usPct' | 'dayMovePct' | 'deadHours'>,
   cfg: Pick<PowerMixConfig, 'thresholdPct' | 'strongPct'>,
+  basis: ThermoBasis = 'auto',
 ): ThermoReading {
-  const value = primaryValue(info);
   const sess = sessionSum(info);
+  const day = primaryValue(info);
+  const useSessions = basis === 'auto' && sess !== null;
+  const value = useSessions ? sess : day;
+  const source: ThermoReading['source'] = value === null ? 'NONE' : useSessions ? 'SESSIONS' : 'DAY';
   const lv = thermoLevels(cfg);
 
   const l = info.londonPct;
@@ -58,7 +67,7 @@ export function readThermo(
     Math.sign(l) !== Math.sign(u);
 
   if (value === null) {
-    return { value: null, sessionSum: sess, zone: 'NEUTRAL', direction: 'FLAT', conflict: false };
+    return { value: null, sessionSum: sess, source, zone: 'NEUTRAL', direction: 'FLAT', conflict: false };
   }
 
   const a = Math.abs(value);
@@ -68,7 +77,7 @@ export function readThermo(
   const direction: ThermoReading['direction'] =
     zone === 'NEUTRAL' ? 'FLAT' : value > 0 ? 'BULL' : 'BEAR';
 
-  return { value, sessionSum: sess, zone, direction, conflict };
+  return { value, sessionSum: sess, source, zone, direction, conflict };
 }
 
 export function needlePosition(
