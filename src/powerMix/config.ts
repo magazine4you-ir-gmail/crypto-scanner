@@ -13,17 +13,17 @@ export type DeadPick = SidePick | 'byClass';
 export const DAY_CLASSES: DayClass[] = ['VERY_STRONG', 'STRONG', 'POWER', 'MIXED', 'NEUTRAL'];
 
 /**
- * «نقطه بازگشت قوی» (strong reversal point): BTC made a strong move that day (the day's recorded extreme) and has since
- * pulled back by at least `retracePct` points. Signals issued from that moment on use their OWN pick (`selection.REVERSAL`).
- *   auto   — the extreme is recorded automatically from the day's candles; it counts as strong once it reaches `peakPct`.
- *   manual — the user fixes the peak level (`peakPct`); the pullback is measured from that level once the day has touched it.
- * `peakPct` = 0 means "follow the strong level" (strongPct, or 2 x the power threshold while the strong tier is off).
+ * «نقطه بازگشت قوی» (strong reversal point) = the TOP band of the BTC day-% thermometer:
+ *   from `fromPct` (absolute %, up or down) up to the ceiling `to`:
+ *     auto   — the ceiling is the day's own recorded extreme (highest high / lowest low so far), found automatically;
+ *     manual — the ceiling is `toPct` (e.g. 9 → 10 reverses only the 9–10 % band).
+ * Only used while `selection.REVERSAL` is not `byClass`; off = the strong tier simply continues upwards, nothing else changes.
  */
-export type ReversalPeakMode = 'auto' | 'manual';
+export type ReversalToMode = 'auto' | 'manual';
 export interface ReversalConfig {
-  peakMode: ReversalPeakMode;
-  peakPct: number;
-  retracePct: number;
+  fromPct: number;
+  toMode: ReversalToMode;
+  toPct: number;
 }
 
 /** All times are minutes since 00:00 Tehran. */
@@ -48,8 +48,14 @@ export interface PowerMixConfig {
    * Priority: REVERSAL (when its point is active) > DEAD (dead-hours signal) > day class.
    */
   selection: Record<DayClass, SidePick> & { DEAD: DeadPick; REVERSAL: DeadPick };
-  /** parameters of the strong reversal point (only used while `selection.REVERSAL` is not `byClass`) */
+  /** the strong reversal band (only used while `selection.REVERSAL` is not `byClass`) */
   reversal: ReversalConfig;
+  /**
+   * true  = NEUTRAL / POWER / STRONG come from the BTC move since the day open (the "BTC day-%" thermometer) at the signal's time,
+   *         with the two thresholds above; VERY_STRONG / MIXED still come from the London + US sessions (market thermometer).
+   * false = the older model: every class from the London / US sessions.
+   */
+  dayBasis: boolean;
   /**
    * Executable mode only. false = a window counts only once it is CLOSED (classic). true = a window that has already started
    * counts with its move SO FAR (known at signal time) — lets "very strong" / "mixed direction" show up while the US session runs.
@@ -74,17 +80,12 @@ export const DEFAULT_POWER_MIX_CONFIG: PowerMixConfig = {
   us: { start: 16 * 60 + 30, end: 19 * 60 + 30 },
   dead: { start: 2 * 60, end: 11 * 60, lateStart: 21 * 60 + 30 },
   selection: { VERY_STRONG: 'original', STRONG: 'original', POWER: 'original', MIXED: 'original', NEUTRAL: 'reverse', DEAD: 'byClass', REVERSAL: 'byClass' },
-  reversal: { peakMode: 'auto', peakPct: 0, retracePct: 1 },
+  reversal: { fromPct: 8, toMode: 'auto', toPct: 12 },
+  dayBasis: true,
   partialWindows: false,
   deadUsesDayClass: false,
   lowVolumeRatio: 0.5,
 };
-
-/** The peak level (%) a day must reach to count as "strong" for the reversal point (0 in the config = follow the strong level). */
-export function reversalPeakLevel(cfg: Pick<PowerMixConfig, 'thresholdPct' | 'strongPct' | 'reversal'>): number {
-  if (cfg.reversal.peakPct > 0) return cfg.reversal.peakPct;
-  return cfg.strongPct > 0 ? cfg.strongPct : cfg.thresholdPct * 2;
-}
 
 /** true while the strong-reversal-point pick is switched on (anything but `byClass`). */
 export const reversalEnabled = (cfg: Pick<PowerMixConfig, 'selection'>): boolean => cfg.selection.REVERSAL !== 'byClass';
@@ -138,16 +139,17 @@ export function sanitizeConfig(raw: unknown, base: PowerMixConfig = DEFAULT_POWE
   if (typeof rv === 'string' && (DEAD_PICKS as string[]).includes(rv)) selection.REVERSAL = rv as DeadPick;
 
   const r = (o.reversal ?? {}) as Partial<ReversalConfig>;
-  const peakMode: ReversalPeakMode = r.peakMode === 'manual' || r.peakMode === 'auto' ? r.peakMode : base.reversal.peakMode;
-  let peakPct = isNum(r.peakPct) ? (r.peakPct <= 0 ? 0 : clamp(r.peakPct, 0.1, 40)) : base.reversal.peakPct;
-  if (peakMode === 'manual' && peakPct <= 0) peakPct = base.reversal.peakPct > 0 ? base.reversal.peakPct : 3; // a manual level needs a value
-  const retracePct = isNum(r.retracePct) ? clamp(r.retracePct, 0.1, 20) : base.reversal.retracePct;
-  const reversal: ReversalConfig = { peakMode, peakPct, retracePct };
+  const toMode: ReversalToMode = r.toMode === 'manual' || r.toMode === 'auto' ? r.toMode : base.reversal.toMode;
+  const fromPct = isNum(r.fromPct) ? clamp(r.fromPct, 0.1, 40) : base.reversal.fromPct;
+  let toPct = isNum(r.toPct) ? clamp(r.toPct, 0.1, 60) : base.reversal.toPct;
+  if (toMode === 'manual' && toPct < fromPct) toPct = fromPct; // a manual ceiling can never sit below the start
+  const reversal: ReversalConfig = { fromPct, toMode, toPct };
+  const dayBasis = typeof o.dayBasis === 'boolean' ? o.dayBasis : base.dayBasis;
   const partialWindows = typeof o.partialWindows === 'boolean' ? o.partialWindows : base.partialWindows;
   const deadUsesDayClass = typeof o.deadUsesDayClass === 'boolean' ? o.deadUsesDayClass : base.deadUsesDayClass;
 
   const lowVolumeRatio = isNum(o.lowVolumeRatio) ? clamp(o.lowVolumeRatio, 0, 1) : base.lowVolumeRatio;
-  return { thresholdPct, strongPct, london, us, dead, selection, reversal, partialWindows, deadUsesDayClass, lowVolumeRatio };
+  return { thresholdPct, strongPct, london, us, dead, selection, reversal, dayBasis, partialWindows, deadUsesDayClass, lowVolumeRatio };
 }
 
 /** Row of the `power_mix_config` table -> config. */
@@ -161,7 +163,8 @@ export function configFromRow(row: Record<string, unknown> | null | undefined): 
     us: { start: n(row.us_start_min), end: n(row.us_end_min) },
     dead: { start: n(row.dead_start_min), end: n(row.dead_end_min), lateStart: n(row.dead_late_start_min) },
     selection: { VERY_STRONG: row.sel_very_strong, STRONG: row.sel_strong, POWER: row.sel_power, MIXED: row.sel_mixed, NEUTRAL: row.sel_neutral, DEAD: row.sel_dead, REVERSAL: row.sel_reversal },
-    reversal: { peakMode: row.reversal_peak_mode, peakPct: n(row.reversal_peak_pct), retracePct: n(row.reversal_retrace_pct) },
+    reversal: { fromPct: n(row.reversal_from_pct), toMode: row.reversal_to_mode, toPct: n(row.reversal_to_pct) },
+    dayBasis: typeof row.day_basis === 'boolean' ? row.day_basis : undefined,
     partialWindows: typeof row.partial_windows === 'boolean' ? row.partial_windows : undefined,
     deadUsesDayClass: typeof row.dead_uses_day_class === 'boolean' ? row.dead_uses_day_class : undefined,
     lowVolumeRatio: n(row.low_volume_ratio),
@@ -199,8 +202,8 @@ export function isValidConfig(c: PowerMixConfig): boolean {
     ok(c.thresholdPct) && c.thresholdPct >= 0.1 && c.thresholdPct <= 20 &&
     ok(c.strongPct) && (c.strongPct === 0 || (c.strongPct > c.thresholdPct && c.strongPct <= 40)) &&
     ok(c.lowVolumeRatio) && c.lowVolumeRatio >= 0 && c.lowVolumeRatio <= 1 &&
-    ok(c.reversal.retracePct) && c.reversal.retracePct >= 0.1 && c.reversal.retracePct <= 20 &&
-    ok(c.reversal.peakPct) && (c.reversal.peakPct === 0 ? c.reversal.peakMode === 'auto' : c.reversal.peakPct >= 0.1 && c.reversal.peakPct <= 40) &&
+    ok(c.reversal.fromPct) && c.reversal.fromPct >= 0.1 && c.reversal.fromPct <= 40 &&
+    ok(c.reversal.toPct) && c.reversal.toPct <= 60 && (c.reversal.toMode === 'auto' || c.reversal.toPct >= c.reversal.fromPct) &&
     0 <= c.london.start && c.london.start < c.london.end &&
     c.london.end <= c.us.start && c.us.start < c.us.end && c.us.end <= 1440 &&
     0 <= c.dead.start && c.dead.start < c.dead.end && c.dead.end <= c.dead.lateStart && c.dead.lateStart <= 1440
