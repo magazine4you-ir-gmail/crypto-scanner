@@ -37,7 +37,7 @@ describe('strength ladder', () => {
     expect(configFromRow({ strong_pct: '3', sel_strong: 'reverse', sel_dead: 'none' })).toMatchObject({ strongPct: 3, selection: { STRONG: 'reverse', DEAD: 'none' } });
   });
   it('a day in the analyzer uses the ladder', () => {
-    const cfg = sanitizeConfig({ thresholdPct: 1.5, strongPct: 3 });
+    const cfg = sanitizeConfig({ thresholdPct: 1.5, strongPct: 3, dayBasis: false });
     const a = createDayAnalyzer(dayWithMoves(DAY0, 3.4, -0.2), cfg, tehran(DAY0, 23, 0) + 86_400_000);
     expect(a.classifyLocked(tehran(DAY0, 12, 0)).dayClass).toBe('STRONG');
   });
