@@ -305,22 +305,46 @@ export const powerMixTranslations: Dict = {
   // ---- strong reversal point («نقطه بازگشت قوی») + completed day-class settings ------------------------------------
   pmReversal: { fa: 'نقطه بازگشت قوی', en: 'Strong reversal point' },
   pmReversalHint: {
-    fa: 'وقتی بیت‌کوین امروز حرکت قوی کرده (بیشترین درصد روز، خودکار ثبت می‌شود یا سطحی که دستی می‌گذارید) و به‌اندازهٔ «برگشت» از آن قله/دره برگشته، سیگنال‌های بعد از آن نقطه با همین انتخاب سنجیده می‌شوند. «طبق نوع روز» = غیرفعال. اولویت: نقطه بازگشت ← ساعت مرده ← نوع روز.',
-    en: 'When BTC made a strong move today (the day\'s highest % is recorded automatically, or a level you fix) and has pulled back by the "pullback" amount from that peak, signals after that point use this pick. "By day class" = off. Priority: reversal point > dead hours > day class.',
+    fa: 'بالاترین بخش دماسنج درصد روز BTC: از «شروع» تا «سقف» (مثبت یا منفی). سقف می‌تواند خودکار (بیشترین درصد همان روز که برنامه ثبت می‌کند) یا دستی باشد؛ مثلاً از ۹ تا ۱۰. سیگنال‌هایی که در این بازه صادر شوند با این انتخاب سنجیده می‌شوند. «غیرفعال» = بخش «قوی» مثل قبل ادامه دارد و چیز دیگری عوض نمی‌شود. اولویت: نقطه بازگشت ← ساعت مرده ← نوع روز.',
+    en: 'The top part of the BTC day-% thermometer: from "start" up to the "ceiling" (up or down). The ceiling is automatic (the day\'s highest % that the app records) or manual, e.g. 9 to 10. Signals issued inside the band use this pick. "Off" = the Strong tier simply continues and nothing else changes. Priority: reversal band > dead hours > day class.',
   },
-  pmRvMode: { fa: 'ثبت قله / دره', en: 'Peak recording' },
-  pmRvAuto: { fa: 'خودکار (بیشترین درصد روز)', en: 'Automatic (day\'s highest %)' },
-  pmRvManual: { fa: 'دستی (سطح ثابت)', en: 'Manual (fixed level)' },
-  pmRvPeakPct: { fa: 'حداقل حرکت قوی (٪) — ۰ = مثل آستانهٔ «قوی»', en: 'Minimum strong move (%) — 0 = same as the Strong level' },
-  pmRvPeakPctManual: { fa: 'سطح دستی قله / دره (٪)', en: 'Manual peak level (%)' },
-  pmRvRetrace: { fa: 'برگشت از قله (٪ نقطه‌ای)', en: 'Pullback from the peak (% points)' },
-  pmRvInvalid: { fa: 'برگشت باید بین ۰٫۱ تا ۲۰ باشد؛ سطح دستی باید بزرگ‌تر از صفر باشد.', en: 'Pullback must be 0.1–20; a manual level must be above 0.' },
+  pmRvMode: {
+    fa: 'سقف بازه',
+    en: 'Band ceiling',
+  },
+  pmRvAuto: {
+    fa: 'خودکار (بیشترین درصد روز)',
+    en: 'Automatic (day\'s highest %)',
+  },
+  pmRvManual: {
+    fa: 'دستی (عدد ثابت)',
+    en: 'Manual (fixed value)',
+  },
+  pmRvPeakPct: {
+    fa: 'شروع بازه (٪ حرکت روز)',
+    en: 'Band start (% day move)',
+  },
+  pmRvPeakPctManual: {
+    fa: 'سقف دستی (٪ حرکت روز)',
+    en: 'Manual ceiling (% day move)',
+  },
+  pmRvRetrace: {
+    fa: 'سقف دستی (٪) — فقط در حالت دستی',
+    en: 'Manual ceiling (%) — manual mode only',
+  },
+  pmRvInvalid: {
+    fa: 'شروع بازه باید بین ۰٫۱ تا ۴۰ باشد و سقف دستی کمتر از شروع نباشد.',
+    en: 'The band start must be 0.1–40 and a manual ceiling cannot be below it.',
+  },
   pmRvChip: { fa: 'نقطه بازگشت قوی', en: 'Strong reversal point' },
   pmRvPeak: { fa: 'بیشترین درصد امروز', en: 'Day\'s highest %' },
   pmRvPeakAt: { fa: 'ساعت ثبت', en: 'Recorded at' },
   pmRvRetraceNow: { fa: 'برگشت فعلی', en: 'Pullback now' },
   pmRvNeeded: { fa: 'لازم', en: 'needed' },
-  pmRvActive: { fa: 'فعال — سیگنال‌های الان با انتخاب «نقطه بازگشت قوی» سنجیده می‌شوند', en: 'Active — signals now follow the "strong reversal point" pick' },
+  pmRvActive: {
+    fa: 'فعال — سیگنال‌های الان با انتخاب «نقطه بازگشت قوی» سنجیده می‌شوند',
+    en: 'Active — signals now follow the "strong reversal point" pick',
+  },
   pmRvWaiting: { fa: 'هنوز فعال نشده', en: 'Not active yet' },
   pmRvNotStrong: { fa: 'حرکت امروز هنوز به سطح «قوی» نرسیده', en: 'Today\'s move has not reached the strong level yet' },
   pmRvOff: { fa: 'غیرفعال (انتخاب: طبق نوع روز)', en: 'Off (pick: by day class)' },
@@ -340,4 +364,47 @@ export const powerMixTranslations: Dict = {
   pmOpenNewTabHint: { fa: 'کلیک راست / Ctrl+کلیک: باز شدن در تب جدید', en: 'Right-click / Ctrl+click: open in a new tab' },
   pmThermoDayNote: { fa: 'هنوز لندن/آمریکا شروع نشده؛ فعلاً عدد = حرکت از ابتدای روز.', en: 'London/US have not started; for now the value = move since day open.' },
   pmThermoDayTitle: { fa: 'دماسنج درصد روز BTC', en: 'BTC day-% thermometer' },
+  pmRvBand: {
+    fa: 'بازه',
+    en: 'Band',
+  },
+  pmRvMoveNow: {
+    fa: 'حرکت الان',
+    en: 'Move now',
+  },
+  pmRvToAutoShort: {
+    fa: 'سقف روز',
+    en: 'day high',
+  },
+  pmDayBasis: {
+    fa: 'طبقه‌بندی «خنثی / پرقدرت / قوی» از روی درصد روز BTC',
+    en: 'Classify Neutral / Power / Strong by the BTC day-%',
+  },
+  pmDayBasisHint: {
+    fa: 'روشن: خنثی، پرقدرت و قوی از حرکت BTC از ابتدای روز تا لحظهٔ سیگنال (همان دماسنج درصد روز) و با دو آستانهٔ بالا تعیین می‌شود و در طول روز تغییر می‌کند. «خیلی قوی» و «جهت‌های مخالف» همچنان از دماسنج بازار (لندن + آمریکا) می‌آیند. خاموش: مدل قدیمی (همه از لندن و آمریکا).',
+    en: 'On: Neutral, Power and Strong come from the BTC move since the day open up to the signal (the day-% thermometer) with the two thresholds above and can change during the day. Very strong and mixed direction still come from the market thermometer (London + US). Off: the older model (all from London and US).',
+  },
+
+  pmPresets: { fa: 'پیش‌تنظیم‌های من', en: 'My presets' },
+  pmPresetsHint: {
+    fa: 'تنظیم فعلی را برای هر نوع بازار (صعودی، نزولی، خنثی، نزولی شدید، نزولی ضعیف، …) با نام دلخواه ذخیره کنید و هر وقت لازم شد با یک کلیک به ویرایشگر برگردانید. ذخیره‌شده‌ها فقط در همین مرورگر می‌مانند؛ بعد از بارگذاری باید «ذخیره» را بزنید تا اعمال شود.',
+    en: 'Save the current settings under any name for each market type (bullish, bearish, neutral, strong bearish, weak bearish, …) and reload them with one tap. They stay in this browser only; after loading one, press "Save" to apply it.',
+  },
+  pmPresetsEmpty: { fa: 'هنوز پیش‌تنظیمی ذخیره نکرده‌اید.', en: 'No presets saved yet.' },
+  pmPresetLoad: { fa: 'بارگذاری در ویرایشگر', en: 'Load into the editor' },
+  pmPresetDelete: { fa: 'حذف', en: 'Delete' },
+  pmPresetNamePh: { fa: 'نام پیش‌تنظیم، مثلاً نزولی شدید', en: 'Preset name, e.g. strong bearish' },
+  pmPresetSave: { fa: 'ذخیرهٔ تنظیم فعلی', en: 'Save current settings' },
+  pmPresetSaveAs: { fa: 'ذخیرهٔ تنظیم فعلی با این نام', en: 'Save the current settings under this name' },
+  pmThrAutoTitle: { fa: 'تنظیم خودکار آستانه‌ها (بر اساس درصد روز BTC)', en: 'Auto-tune the levels (by BTC day-%)' },
+  pmThrAuto: { fa: 'تنظیم خودکار آستانه‌ها', en: 'Auto-tune levels' },
+  pmThrAutoRunning: { fa: 'در حال محاسبه', en: 'Working' },
+  pmThrAutoHint: {
+    fa: 'آستانهٔ «پرقدرت» و «قوی» (و اگر نقطه بازگشت روشن باشد شروع بازهٔ آن) را روی سیگنال‌های بستهٔ بازهٔ تاریخ فعلی امتحان می‌کند و انتخاب هر نوع روز را هم برای آن‌ها بهینه می‌کند. فقط ویرایشگر پر می‌شود؛ تا «ذخیره» نزنید چیزی عوض نمی‌شود.',
+    en: 'Tries the Power and Strong levels (and the reversal-band start when it is on) on the closed signals of the current date range and tunes the per-class picks for each. It only fills the editor; nothing changes until you press "Save".',
+  },
+  pmThrAutoResult: { fa: 'پیشنهاد: پرقدرت {thr}٪ · قوی {strong} · {n} حالت آزمایش شد', en: 'Suggested: Power {thr}% · Strong {strong} · {n} combinations tried' },
+  pmThrAutoUnreliable: { fa: 'هیچ حالتی به حداقل معاملهٔ بستهٔ لازم نرسید؛ مقادیر قبلی نگه داشته شد.', en: 'No combination reached the minimum number of closed trades; the previous levels were kept.' },
+  pmThrAutoNote: { fa: 'برازش روی گذشته است و آینده را تضمین نمی‌کند؛ بازهٔ تاریخ را بزرگ‌تر بگیرید تا نمونه بیشتر شود.', en: 'A fit on the past only, not a promise; widen the date range for a bigger sample.' },
+  pmOff: { fa: 'خاموش', en: 'off' },
 };
