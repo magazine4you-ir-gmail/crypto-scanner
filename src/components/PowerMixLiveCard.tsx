@@ -4,7 +4,7 @@ import { DayChips } from '@/components/PowerMixChips';
 import { MarketThermometer, thermoTone, useThermoLabel } from '@/components/MarketThermometer';
 import { useSettings } from '@/contexts/SettingsContext';
 import { formatPercent, formatPrice } from '@/i18n/format';
-import { reversalEnabled, reversalPeakLevel, selectionFor, type DayClass, type PowerMixConfig, type SidePick } from '@/powerMix/config';
+import { reversalEnabled, selectionFor, type DayClass, type PowerMixConfig, type SidePick } from '@/powerMix/config';
 import type { LiveStatus } from '@/powerMix/dayPower';
 import { formatHHMM, tehranMinutes } from '@/powerMix/tehranTime';
 import { reversalPickOf } from '@/powerMix/dayPower';
@@ -288,24 +288,22 @@ export function PowerMixLiveCard({ live, cfg }: { live: LiveStatus; cfg: PowerMi
             )}
           </div>
           <div className="min-w-0">
-            <p className="text-slate-500 truncate">{t('pmRvRetraceNow')}</p>
+            <p className="text-slate-500 truncate">{t('pmRvBand')}</p>
             <p className="text-sm font-semibold tabular-nums text-slate-200">
-              {live.reversal?.retracePct != null ? formatPercent(live.reversal.retracePct, lang) : '—'}
+              {reversalEnabled(cfg)
+                ? `${formatPercent(cfg.reversal.fromPct, lang)} → ${
+                    cfg.reversal.toMode === 'manual' ? formatPercent(cfg.reversal.toPct, lang) : t('pmRvToAutoShort')
+                  }`
+                : '—'}
             </p>
-            {reversalEnabled(cfg) && (
-              <p className="text-[10px] text-slate-500">
-                {formatPercent(cfg.reversal.retracePct, lang)} {t('pmRvNeeded')}
-              </p>
-            )}
           </div>
           <div className="min-w-0">
-            <p className="text-slate-500 truncate">{t('pmRvPeakPct')?.split(' — ')[0]}</p>
-            <p className="text-sm font-semibold tabular-nums text-slate-200">{formatPercent(reversalPeakLevel(cfg), lang)}</p>
+            <p className="text-slate-500 truncate">{t('pmRvMoveNow')}</p>
+            <p className="text-sm font-semibold tabular-nums text-slate-200">
+              {live.reversal?.movePct != null ? formatPercent(live.reversal.movePct, lang) : '—'}
+            </p>
           </div>
         </div>
-        {reversalEnabled(cfg) && live.reversal && !live.reversal.qualifies && (
-          <p className="text-[10px] text-slate-500">{t('pmRvNotStrong')}</p>
-        )}
         {reversalEnabled(cfg) && live.reversal?.active && <p className="text-[10px] text-primary-300">{t('pmRvActive')}</p>}
       </div>
 
