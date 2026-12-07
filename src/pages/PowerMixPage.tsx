@@ -215,6 +215,15 @@ export function PowerMixPage() {
   const tradesOf = useCallback((row: MixRow) => book.get(row.id)!, [book]);
 
   const rangeOk = isOrdered(range);
+
+  /** re-classify every signal of the current date range with another config (used by the levels auto-tune) */
+  const evaluateWith = useCallback(
+    (c: PowerMixConfig): MixRow[] => {
+      const all = buildMixRows(pairs, createDayAnalyzer(candles, c, nowMs));
+      return rangeOk ? all.filter((r) => keyInRange(dayOf(r, mixMode).dayKey, range)) : all;
+    },
+    [pairs, candles, nowMs, rangeOk, range, mixMode],
+  );
   const dateRows = useMemo(
     () => (rangeOk ? rows.filter((r) => keyInRange(dayOf(r, mixMode).dayKey, range)) : rows),
     [rows, range, rangeOk, mixMode],
@@ -413,6 +422,7 @@ export function PowerMixPage() {
             rows={dateRows}
             tradesOf={tradesOf}
             mixMode={mixMode}
+            evaluate={evaluateWith}
           />
 
           <PowerMixLiveCard live={live} cfg={cfg} />
