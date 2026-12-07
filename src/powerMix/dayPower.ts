@@ -20,7 +20,7 @@ import {
   DAY_MS, MINUTE_MS, roundToSecond,
   cryptoDayStart, cryptoDayKey, cryptoCalendarStart,
 } from './tehranTime';
-import { reversalEnabled, reversalPeakLevel, selectionFor, type DayClass, type PowerMixConfig, type SidePick } from './config';
+import { reversalEnabled, selectionFor, type DayClass, type PowerMixConfig, type SidePick } from './config';
 
 export interface BtcCandle {
   openTime: number;
@@ -51,17 +51,16 @@ export interface DayPeak {
   dir: 1 | -1;
 }
 
-/** State of the strong reversal point of a signal's day, as known at the signal's time. */
+/** State of the strong reversal band for a signal's day, as known at the signal's time. */
 export interface ReversalInfo {
-  /** the recorded extreme of the day so far */
+  /** the day's recorded extreme so far (always recorded automatically) */
   peak: DayPeak;
-  /** reference the pullback is measured from (auto = the recorded extreme, manual = the user's level) */
-  refPct: number;
-  /** the move had reached the strong level (auto: recorded extreme >= level; manual: the day touched the level) */
-  qualifies: boolean;
-  /** pullback from the reference in % points (> 0 = price has come back); null when the price is unknown */
-  retracePct: number | null;
-  /** qualifies AND pulled back by at least the configured retrace */
+  /** BTC move since the day open at the signal time (signed %) */
+  movePct: number | null;
+  /** band start (abs %) and ceiling (abs %; auto = the recorded extreme, manual = the configured value) */
+  fromPct: number;
+  toPct: number;
+  /** |move| lies inside [from, to] */
   active: boolean;
 }
 
@@ -266,18 +265,16 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
     return hi >= -lo ? { pct: hi, atMs: hiAt, dir: 1 } : { pct: lo, atMs: loAt, dir: -1 };
   };
 
-  /** Strong reversal point at `ms` (null while the feature is off or there is no open candle). Uses only what is known at `ms`. */
+  /** Strong reversal band at `ms` (null while the feature is off or there is no open candle). Uses only what is known at `ms`. */
   const reversalAt = (cryptoStart: number, ms: number): ReversalInfo | null => {
     if (!reversalEnabled(cfg)) return null;
     const peak = dayPeakAt(cryptoStart, ms);
     if (!peak) return null;
-    const level = reversalPeakLevel(cfg);
-    const manual = cfg.reversal.peakMode === 'manual';
-    const qualifies = Math.abs(peak.pct) >= level - EPS;
-    const refPct = manual ? peak.dir * level : peak.pct;
     const mv = dayMovePct(cryptoStart, ms);
-    const retracePct = mv === null ? null : Math.abs(refPct) - peak.dir * mv;
-    return { peak, refPct, qualifies, retracePct, active: qualifies && retracePct !== null && retracePct >= cfg.reversal.retracePct - EPS };
+    const fromPct = cfg.reversal.fromPct;
+    const toPct = cfg.reversal.toMode === 'manual' ? cfg.reversal.toPct : Math.max(Math.abs(peak.pct), fromPct);
+    const a = mv === null ? null : Math.abs(mv);
+    return { peak, movePct: mv, fromPct, toPct, active: a !== null && a >= fromPct - EPS && a <= toPct + EPS };
   };
 
   const volumeBaseline = (calDayStart: number): number | null => {
@@ -323,10 +320,22 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
   }
 
   /**
+   * `dayBasis`: NEUTRAL / POWER / STRONG follow the BTC move since the day open at the signal time (the day-% thermometer).
+   * VERY_STRONG / MIXED keep coming from the London + US sessions (market thermometer) and are never overridden.
+   */
+  const withDayBasis = (info: SignalDayInfo, cryptoStart: number, T: number): SignalDayInfo => {
+    if (!cfg.dayBasis || info.state !== 'FINAL' || !info.dayClass) return info;
+    if (info.dayClass === 'VERY_STRONG' || info.dayClass === 'MIXED') return info;
+    const mv = dayMovePct(cryptoStart, T);
+    if (mv === null) return info;
+    return { ...info, dayClass: classifyMove(mv, cfg.thresholdPct, cfg.strongPct), dayMovePct: mv };
+  };
+
+  /**
    * Locked mode: windows measured against global nowMs so past days become FINAL with full London+US.
    * Day power / day-move open = crypto day (03:30 Tehran).
    */
-  function classifyLocked(signalMs: number): SignalDayInfo {
+  function classifyLockedRaw(signalMs: number): SignalDayInfo {
     const T = roundToSecond(signalMs);
     const cryptoStart = cryptoDayStart(T);
     const calDayStart = cryptoCalendarStart(T);
@@ -377,7 +386,7 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
    * - none closed yet → move crypto open → T → POWER / NEUTRAL
    * Never PENDING when price data exists.
    */
-  function classifyExecutable(signalMs: number): SignalDayInfo {
+  function classifyExecutableRaw(signalMs: number): SignalDayInfo {
     const T = roundToSecond(signalMs);
     const asOf = Math.min(T, nowMs);
     const cryptoStart = cryptoDayStart(T);
@@ -440,6 +449,16 @@ export function createDayAnalyzer(candles: BtcCandle[], cfg: PowerMixConfig, now
       dayMovePct: dayMovePct(cryptoStart, endMs),
       lowVolume: isLowVolume(calDayStart, nowMs),
     };
+  }
+
+  function classifyLocked(signalMs: number): SignalDayInfo {
+    const T = roundToSecond(signalMs);
+    return withDayBasis(classifyLockedRaw(signalMs), cryptoDayStart(T), T);
+  }
+
+  function classifyExecutable(signalMs: number): SignalDayInfo {
+    const T = roundToSecond(signalMs);
+    return withDayBasis(classifyExecutableRaw(signalMs), cryptoDayStart(T), T);
   }
 
   function classify(signalMs: number, mode: ClassifyMode = 'locked'): SignalDayInfo {
