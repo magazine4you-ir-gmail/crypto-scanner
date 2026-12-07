@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp, SlidersHorizontal, Sparkles, ListChecks } from 'lucide-react';
 import { Card } from '@/components/UI';
 import { Chip } from '@/components/Responsive';
@@ -9,12 +9,13 @@ import {
   type DayClass,
   type DeadPick,
   type PowerMixConfig,
-  type ReversalPeakMode,
+  type ReversalToMode,
   type SidePick,
   reversalEnabled,
-  reversalPeakLevel,
 } from '@/powerMix/config';
 import { dayOf } from '@/powerMix/mix';
+import { autoTuneThresholds, type ThresholdTuneResult } from '@/powerMix/thresholdTune';
+import { SUGGESTED_PRESET_NAMES, cleanName, loadPresets, removePreset, storePresets, upsertPreset, type MixPreset } from '@/powerMix/presets';
 import { formatHHMM } from '@/powerMix/tehranTime';
 import {
   ALL_TUNE_METRICS,
@@ -38,6 +39,8 @@ interface Props {
   rows?: MixRow[];
   tradesOf?: (row: MixRow) => TradePair;
   mixMode?: MixMode;
+  /** re-classifies the rows of the current date range with another config (used by the thresholds auto-tune) */
+  evaluate?: (cfg: PowerMixConfig) => MixRow[];
 }
 
 const TIMES = Array.from({ length: 49 }, (_, i) => i * 30); // 00:00 … 24:00
@@ -74,6 +77,7 @@ export function PowerMixSettingsPanel({
   rows,
   tradesOf,
   mixMode = 'executable',
+  evaluate,
 }: Props) {
   const { t, lang } = useSettings();
   const [open, setOpen] = useState(false);
@@ -81,8 +85,13 @@ export function PowerMixSettingsPanel({
   const [thr, setThr] = useState(String(value.thresholdPct));
   const [strong, setStrong] = useState(String(value.strongPct));
   const [vol, setVol] = useState(String(value.lowVolumeRatio));
-  const [rvPeak, setRvPeak] = useState(String(value.reversal.peakPct));
-  const [rvRetrace, setRvRetrace] = useState(String(value.reversal.retracePct));
+  const [rvFrom, setRvFrom] = useState(String(value.reversal.fromPct));
+  const [rvTo, setRvTo] = useState(String(value.reversal.toPct));
+  const [presets, setPresets] = useState<MixPreset[]>(() => loadPresets());
+  const [presetName, setPresetName] = useState('');
+  const [thrTune, setThrTune] = useState<ThresholdTuneResult | null>(null);
+  const [thrBusy, setThrBusy] = useState<{ done: number; total: number } | null>(null);
+  const cancelRef = useRef(false);
   const [tune, setTune] = useState<AutoTuneResult | null>(null);
   const [tuneError, setTuneError] = useState<string | null>(null);
   const [metricsOpen, setMetricsOpen] = useState(false);
@@ -93,8 +102,8 @@ export function PowerMixSettingsPanel({
     setThr(String(value.thresholdPct));
     setStrong(String(value.strongPct));
     setVol(String(value.lowVolumeRatio));
-    setRvPeak(String(value.reversal.peakPct));
-    setRvRetrace(String(value.reversal.retracePct));
+    setRvFrom(String(value.reversal.fromPct));
+    setRvTo(String(value.reversal.toPct));
   }, [value]);
 
   const num = (v: string) => (v.trim() === '' ? 0 : Number(v.replace(',', '.')));
@@ -104,9 +113,9 @@ export function PowerMixSettingsPanel({
       thresholdPct: Number(thr.replace(',', '.')),
       strongPct: num(strong),
       lowVolumeRatio: Number(vol.replace(',', '.')),
-      reversal: { ...draft.reversal, peakPct: num(rvPeak), retracePct: Number(rvRetrace.replace(',', '.')) },
+      reversal: { ...draft.reversal, fromPct: Number(rvFrom.replace(',', '.')), toPct: Number(rvTo.replace(',', '.')) },
     }),
-    [draft, thr, strong, vol, rvPeak, rvRetrace],
+    [draft, thr, strong, vol, rvFrom, rvTo],
   );
   const rvOn = reversalEnabled(candidate);
 
@@ -134,7 +143,69 @@ export function PowerMixSettingsPanel({
     setDraft((d) => ({ ...d, selection: { ...d.selection, DEAD: v } }));
   const setReversalPick = (v: DeadPick) =>
     setDraft((d) => ({ ...d, selection: { ...d.selection, REVERSAL: v } }));
-  const setRvMode = (m: ReversalPeakMode) => setDraft((d) => ({ ...d, reversal: { ...d.reversal, peakMode: m } }));
+  const setRvMode = (m: ReversalToMode) => setDraft((d) => ({ ...d, reversal: { ...d.reversal, toMode: m } }));
+
+  /** put a whole config into the editor (draft + the text fields); nothing is saved until "Save" */
+  const loadIntoEditor = (c: PowerMixConfig) => {
+    setDraft(c);
+    setThr(String(c.thresholdPct));
+    setStrong(String(c.strongPct));
+    setVol(String(c.lowVolumeRatio));
+    setRvFrom(String(c.reversal.fromPct));
+    setRvTo(String(c.reversal.toPct));
+    setTune(null);
+    setThrTune(null);
+  };
+
+  const savePresetAs = (name: string) => {
+    const nm = cleanName(name);
+    if (!nm || !valid) return;
+    const next = upsertPreset(presets, nm, candidate);
+    setPresets(next);
+    storePresets(next);
+    setPresetName('');
+  };
+  const deletePreset = (id: string) => {
+    const next = removePreset(presets, id);
+    setPresets(next);
+    storePresets(next);
+  };
+
+  const runThresholdTune = async () => {
+    setTuneError(null);
+    if (!rows || !tradesOf || !evaluate) {
+      setTuneError(t('pmAutoNoData'));
+      return;
+    }
+    if (metrics.length === 0) {
+      setTuneError(t('pmAutoNoMetrics'));
+      return;
+    }
+    cancelRef.current = false;
+    setThrBusy({ done: 0, total: 1 });
+    try {
+      const res = await autoTuneThresholds({
+        base: candidate,
+        evaluate,
+        tradesOf,
+        mode: mixMode,
+        metrics,
+        onProgress: (done, total) => setThrBusy({ done, total }),
+        isCancelled: () => cancelRef.current,
+      });
+      if (res) {
+        setThrTune(res);
+        setTune(res.tune);
+        loadIntoEditor(res.config);
+        setThrTune(res);
+        setTune(res.tune);
+      }
+    } catch (e) {
+      setTuneError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setThrBusy(null);
+    }
+  };
 
   const toggleMetric = (m: TuneMetric) => {
     setMetrics((prev) => (prev.includes(m) ? prev.filter((x) => x !== m) : [...prev, m]));
@@ -186,6 +257,61 @@ export function PowerMixSettingsPanel({
         <div className="space-y-4">
           <p className="text-[11px] text-slate-500 leading-relaxed">{t('pmSettingsHint')}</p>
 
+          {/* ── پیش‌تنظیم‌ها: ذخیرهٔ تنظیم برای هر نوع بازار (فقط در این مرورگر) ── */}
+          <div className="rounded-lg bg-surface-100/60 p-3 space-y-2">
+            <p className="text-xs font-semibold text-slate-200">{t('pmPresets')}</p>
+            <p className="text-[11px] text-slate-500 leading-4">{t('pmPresetsHint')}</p>
+            {presets.length === 0 ? (
+              <p className="text-[11px] text-slate-500">{t('pmPresetsEmpty')}</p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {presets.map((pr) => (
+                  <span key={pr.id} className="inline-flex items-center rounded-full bg-surface-200 text-xs text-slate-200">
+                    <button type="button" className="ps-3 pe-2 py-1 hover:text-primary-300" onClick={() => loadIntoEditor(pr.config)} title={t('pmPresetLoad')}>
+                      {pr.name}
+                    </button>
+                    <button
+                      type="button"
+                      className="pe-2.5 ps-1 py-1 text-slate-500 hover:text-danger-400"
+                      onClick={() => deletePreset(pr.id)}
+                      aria-label={`${t('pmPresetDelete')} ${pr.name}`}
+                      title={t('pmPresetDelete')}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className="input-field text-sm !w-auto flex-1 min-w-[10rem]"
+                value={presetName}
+                maxLength={40}
+                placeholder={t('pmPresetNamePh')}
+                onChange={(e) => setPresetName(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && savePresetAs(presetName)}
+              />
+              <button type="button" className="btn-secondary text-xs" disabled={!valid || !cleanName(presetName)} onClick={() => savePresetAs(presetName)}>
+                {t('pmPresetSave')}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SUGGESTED_PRESET_NAMES.filter((n) => !presets.some((p2) => p2.name === n.fa)).map((n) => (
+                <button
+                  key={n.fa}
+                  type="button"
+                  className="rounded-full border border-surface-300 px-2.5 py-0.5 text-[11px] text-slate-400 hover:text-slate-100 disabled:opacity-40"
+                  disabled={!valid}
+                  onClick={() => savePresetAs(n.fa)}
+                  title={t('pmPresetSaveAs')}
+                >
+                  + {lang === 'fa' ? n.fa : n.en}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="space-y-1">
               <span className="text-xs text-slate-400">{t('pmThreshold')}</span>
@@ -201,6 +327,54 @@ export function PowerMixSettingsPanel({
             </label>
           </div>
           <p className="text-[11px] text-slate-500 leading-5">{t('pmStrongHint')}</p>
+
+          <div className="rounded-lg bg-surface-100/60 p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-slate-300">{t('pmThrAutoTitle')}</span>
+              <button
+                type="button"
+                className="btn-secondary text-xs inline-flex items-center gap-1.5"
+                disabled={!canTune || !evaluate || metrics.length === 0 || thrBusy !== null}
+                onClick={() => void runThresholdTune()}
+                title={!canTune ? t('pmAutoNoData') : t('pmThrAutoHint')}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {thrBusy ? `${t('pmThrAutoRunning')} ${Math.round((thrBusy.done / Math.max(1, thrBusy.total)) * 100)}٪` : t('pmThrAuto')}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-500 leading-4">{t('pmThrAutoHint')}</p>
+            {thrTune && (
+              <div className="text-[11px] leading-5 text-slate-300 space-y-0.5">
+                <p>
+                  {t('pmThrAutoResult')
+                    .replace('{thr}', formatNumber(thrTune.config.thresholdPct, lang, 1))
+                    .replace('{strong}', thrTune.config.strongPct > 0 ? formatNumber(thrTune.config.strongPct, lang, 1) : t('pmOff'))
+                    .replace('{n}', formatNumber(thrTune.tested, lang, 0))}
+                  {thrTune.best.reversalFrom != null && ` · ${t('pmRvPeakPct')}: ${formatNumber(thrTune.best.reversalFrom, lang, 1)}`}
+                </p>
+                <p className="tabular-nums">
+                  {thrTune.best.netUsd >= 0 ? '+' : ''}
+                  {formatNumber(thrTune.best.netUsd, lang, 2)} USDT · {thrTune.best.totalR >= 0 ? '+' : ''}
+                  {formatNumber(thrTune.best.totalR, lang, 2)}R · {formatPercent(thrTune.best.winRate, lang)} · {formatNumber(thrTune.best.closed, lang, 0)}
+                </p>
+                {!thrTune.reliable && <p className="text-warning-400">{t('pmThrAutoUnreliable')}</p>}
+                <p className="text-slate-500">{t('pmThrAutoNote')}</p>
+              </div>
+            )}
+          </div>
+
+          <label className="flex items-start gap-2 text-xs text-slate-200 cursor-pointer rounded-lg bg-surface-100/60 px-3 py-2">
+            <input
+              type="checkbox"
+              className="mt-0.5 rounded border-surface-300"
+              checked={draft.dayBasis}
+              onChange={(e) => setDraft((d) => ({ ...d, dayBasis: e.target.checked }))}
+            />
+            <span>
+              {t('pmDayBasis')}
+              <span className="block text-[10px] text-slate-500 leading-4">{t('pmDayBasisHint')}</span>
+            </span>
+          </label>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
@@ -376,30 +550,31 @@ export function PowerMixSettingsPanel({
                 </div>
                 <div className={`grid grid-cols-1 sm:grid-cols-3 gap-2 ${rvOn ? '' : 'opacity-50'}`}>
                   <label className="space-y-1">
+                    <span className="text-[11px] text-slate-400">{t('pmRvPeakPct')}</span>
+                    <input className="input-field text-sm" inputMode="decimal" value={rvFrom} onChange={(e) => setRvFrom(e.target.value)} />
+                  </label>
+                  <label className="space-y-1">
                     <span className="text-[11px] text-slate-400">{t('pmRvMode')}</span>
-                    <select
-                      className="input-field text-sm"
-                      value={draft.reversal.peakMode}
-                      onChange={(e) => setRvMode(e.target.value as ReversalPeakMode)}
-                    >
+                    <select className="input-field text-sm" value={draft.reversal.toMode} onChange={(e) => setRvMode(e.target.value as ReversalToMode)}>
                       <option value="auto">{t('pmRvAuto')}</option>
                       <option value="manual">{t('pmRvManual')}</option>
                     </select>
                   </label>
                   <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400">
-                      {draft.reversal.peakMode === 'manual' ? t('pmRvPeakPctManual') : t('pmRvPeakPct')}
-                    </span>
-                    <input className="input-field text-sm" inputMode="decimal" value={rvPeak} onChange={(e) => setRvPeak(e.target.value)} />
-                  </label>
-                  <label className="space-y-1">
-                    <span className="text-[11px] text-slate-400">{t('pmRvRetrace')}</span>
-                    <input className="input-field text-sm" inputMode="decimal" value={rvRetrace} onChange={(e) => setRvRetrace(e.target.value)} />
+                    <span className="text-[11px] text-slate-400">{t('pmRvPeakPctManual')}</span>
+                    <input
+                      className="input-field text-sm disabled:opacity-40"
+                      inputMode="decimal"
+                      disabled={draft.reversal.toMode !== 'manual'}
+                      value={rvTo}
+                      onChange={(e) => setRvTo(e.target.value)}
+                    />
                   </label>
                 </div>
                 {rvOn && (
                   <p className="text-[10px] text-slate-500">
-                    {formatPercent(reversalPeakLevel(candidate), lang)} → −{formatPercent(candidate.reversal.retracePct, lang)}
+                    ±{formatPercent(candidate.reversal.fromPct, lang)} →{' '}
+                    {candidate.reversal.toMode === 'manual' ? `±${formatPercent(candidate.reversal.toPct, lang)}` : t('pmRvToAutoShort')}
                   </p>
                 )}
               </div>
