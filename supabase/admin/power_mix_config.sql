@@ -22,8 +22,10 @@ select * from public.power_mix_config;
 -- dead-hours signals get their own pick ('original' | 'reverse' | 'none' | 'byClass' = follow the day class):
 -- update public.power_mix_config set sel_dead = 'none', updated_at = now() where id;
 
--- (needs migration 20261203000000) Strong reversal point ('byClass' = off). Example: auto peak, strong level 3 %, pullback 1 point, reverse side:
--- update public.power_mix_config set sel_reversal = 'reverse', reversal_peak_mode = 'auto', reversal_peak_pct = 3, reversal_retrace_pct = 1, updated_at = now() where id;
--- manual level (peak fixed at 4 %):  reversal_peak_mode = 'manual', reversal_peak_pct = 4
+-- (needs migration 20261204000000) Strong reversal band ('byClass' = off). Example: reverse every signal while the day move is 9-10 % (up or down):
+-- update public.power_mix_config set sel_reversal = 'reverse', reversal_from_pct = 9, reversal_to_mode = 'manual', reversal_to_pct = 10, updated_at = now() where id;
+-- auto ceiling (the day's own recorded extreme):  reversal_to_mode = 'auto'
+-- classify Neutral / Power / Strong by the BTC day-% (true) or by London + US (false):
+-- update public.power_mix_config set day_basis = true, updated_at = now() where id;
 -- complete "very strong" / "mixed direction":
 -- update public.power_mix_config set partial_windows = true, dead_uses_day_class = true, updated_at = now() where id;
