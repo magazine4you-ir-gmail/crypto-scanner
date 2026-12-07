@@ -54,13 +54,15 @@ VERY_STRONG / POWER / MIXED ← سیگنال اصلی · NEUTRAL ← سیگنا�
 * سقف بارگذاری ۵۰۰۰ سیگنال (با هشدار)، به‌روزرسانی دقیقه‌ای سیگنال‌های جدید و بک‌تست‌ها.
 * مایگریشن: `20261120000000_power_mix_strong_dead.sql` (rollback: `power_mix_strong_dead_down.sql`).
 
-## Strong reversal point · completed day classes · thermometers (Dec 2026)
+## Day-% model · strong reversal band · presets · levels auto-tune (Dec 2026)
 
-- **Strong reversal point (نقطه بازگشت قوی)** — a 4th pick next to the day classes in "Which signal counts?" (original / reverse / neither; "by day class" = off).
-  It is active from the moment BTC has made a strong move that day and pulled back by `retrace` points from the peak. The day's peak (highest high / lowest low
-  versus the 03:30 Tehran open) is recorded automatically from the 30m candles (`auto`), or the user fixes the level (`manual`). Known only up to the signal time.
-  Priority: reversal point > dead hours > day class. DB: `sel_reversal`, `reversal_peak_mode`, `reversal_peak_pct`, `reversal_retrace_pct`.
-- **Very strong / mixed direction** could only appear between 19:30 and 21:30 in "executable" mode. Two opt-in options fix that without changing defaults:
-  `partial_windows` (a running window counts with its move so far) and `dead_uses_day_class` (dead-hours signals take the real day class once both windows closed).
-- **Thermometers** — #1 = market power (London + US, partial windows included; falls back to the day move only before the sessions start), #2 = plain BTC % since day open.
-- **Signal cards** are real links, so they open in a new tab (right-click / Ctrl+click / middle-click).
+- **Class by BTC day-%** (`day_basis`, default on): NEUTRAL < power threshold <= POWER < strong threshold <= STRONG, measured on the BTC move from the 03:30 Tehran
+  day open up to the signal time (the "BTC day-%" thermometer, either direction). VERY_STRONG / MIXED still come from London + US (market thermometer). Off = old session model.
+- **Strong reversal point (نقطه بازگشت قوی)** — a band at the top of that scale: |move| from `reversal_from_pct` up to a ceiling that is either the day's own
+  recorded extreme (`auto`) or a fixed `reversal_to_pct` (`manual`, e.g. 9→10). Its pick (original / reverse / none) wins over dead hours and the day class.
+  "Off" (`byClass`) changes nothing: the Strong tier just continues upwards.
+- **Very strong / mixed direction** options: `partial_windows`, `dead_uses_day_class` (both off by default).
+- **Presets**: named settings saved in this browser (`pm_mix_presets_v1`), reloadable into the editor.
+- **Levels auto-tune** (button next to the thresholds): grid search over power / strong (and the band start when on) on the closed trades of the current date range;
+  highest net USDT wins (min 8 closed trades). Only fills the editor.
+- **Thermometers** — #1 = market power (London + US, partial windows included), #2 = plain BTC % since day open. **Signal cards** are real links (open in a new tab).
