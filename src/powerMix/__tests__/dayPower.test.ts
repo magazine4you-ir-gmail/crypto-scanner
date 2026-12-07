@@ -4,7 +4,8 @@ import { DEFAULT_POWER_MIX_CONFIG, sanitizeConfig } from '../config';
 import { DAY0, dayWithMoves, history, makeDay, tehran, hm } from './helpers';
 import { DAY_MS } from '../tehranTime';
 
-const cfg = DEFAULT_POWER_MIX_CONFIG;
+// these tests cover the London + US session model (dayBasis off); the day-% model is covered in reversal.test.ts
+const cfg = { ...DEFAULT_POWER_MIX_CONFIG, dayBasis: false };
 const END_OF_DAY = tehran(DAY0, 23, 59);
 
 describe('day power classification', () => {
