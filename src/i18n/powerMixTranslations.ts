@@ -385,6 +385,27 @@ export const powerMixTranslations: Dict = {
     en: 'On: Neutral, Power and Strong come from the BTC move since the day open up to the signal (the day-% thermometer) with the two thresholds above and can change during the day. Very strong and mixed direction still come from the market thermometer (London + US). Off: the older model (all from London and US).',
   },
 
+  // ---- by buy / sell positions ---------------------------------------------------------------------
+  pmPosTitle: { fa: 'بر اساس موقعیت‌های خرید و فروش', en: 'By buy and sell positions' },
+  pmPosFilters: { fa: 'فیلترهای فعال', en: 'Active filters' },
+  pmPosCount: { fa: 'عدد موقعیت', en: 'positions' },
+  pmPosBuy: { fa: 'خرید', en: 'buy' },
+  pmPosSell: { fa: 'فروش', en: 'sell' },
+  pmPosProfit: { fa: 'عدد سود', en: 'profit' },
+  pmPosLoss: { fa: 'عدد زیان', en: 'loss' },
+  pmPosAnd: { fa: 'و', en: 'and' },
+  pmPosFlat: { fa: 'بدون نتیجه', en: 'flat' },
+  pmPosCalc: { fa: 'محاسبه‌گر', en: 'Calculator' },
+  pmPosNone: { fa: 'با این تنظیمات هنوز موقعیتی وجود ندارد.', en: 'There are no positions with these settings yet.' },
+  pmPosFreq: { fa: 'موقعیت‌های {dir} در این تنظیمات بیشتر اتفاق افتاده ({a} در برابر {b}).', en: '{dir} positions happened more often with these settings ({a} vs {b}).' },
+  pmPosFreqEqual: { fa: 'موقعیت‌های خرید و فروش در این تنظیمات برابر بوده‌اند ({n} به {n}).', en: 'Buy and sell positions are equal with these settings ({n} each).' },
+  pmPosRate: { fa: 'درصد سودِ موقعیت‌های {dir} بالاتر است.', en: 'The profit share of {dir} positions is higher.' },
+  pmPosNet: { fa: 'سود خالص موقعیت‌های {dir} بیشتر است.', en: 'Net profit is higher for {dir} positions.' },
+  pmPosNote: {
+    fa: 'موقعیت یعنی جهت معاملهٔ واقعی (در سیگنال معکوس، جهتِ معکوس). فقط معاملاتی که وارد شده‌اند شمرده می‌شوند (بدون ورود حذف است). «منقضی» بر اساس نتیجهٔ نهایی در سود یا زیان حساب می‌شود. همهٔ فیلترهای صفحه (بازهٔ تاریخ، نوع روز، تایم‌فریم، جهت و جستجو، حالت آمار و منطق وارونه) اعمال شده؛ تب وضعیت اعمال نمی‌شود.',
+    en: 'A position is the direction of the trade really taken (for reverse signals, the reversed direction). Only entered trades count (no-entry is excluded). An expired trade counts as profit or loss by its final result. All page filters apply (date range, day type, timeframe, direction and search, stats mode and inverted logic); the status tab does not.',
+  },
+
   pmPresets: { fa: 'پیش‌تنظیم‌های من', en: 'My presets' },
   pmPresetsHint: {
     fa: 'تنظیم فعلی را برای هر نوع بازار (صعودی، نزولی، خنثی، نزولی شدید، نزولی ضعیف، …) با نام دلخواه ذخیره کنید و هر وقت لازم شد با یک کلیک به ویرایشگر برگردانید. ذخیره‌شده‌ها فقط در همین مرورگر می‌مانند؛ بعد از بارگذاری باید «ذخیره» را بزنید تا اعمال شود.',
