@@ -9,6 +9,7 @@ import { Stat, BucketCard } from '@/components/LabStats';
 import { DayChips } from '@/components/PowerMixChips';
 import { PowerMixLiveCard } from '@/components/PowerMixLiveCard';
 import { PowerMixCompare } from '@/components/PowerMixCompare';
+import { PowerMixPositions } from '@/components/PowerMixPositions';
 import { PowerMixSignalCard } from '@/components/PowerMixSignalCard';
 import { PowerMixSettingsPanel } from '@/components/PowerMixSettingsPanel';
 import { PowerMixScenarioBar } from '@/components/PowerMixScenarioBar';
@@ -60,6 +61,7 @@ import {
 } from '@/powerMix/mix';
 import { ALL_TIME, isOrdered, keyInRange, singleDay, type DateRange } from '@/powerMix/dateRange';
 import { buildDayHistory } from '@/powerMix/history';
+import { computePositionStats } from '@/powerMix/positionStats';
 import { readThermo } from '@/powerMix/thermo';
 import { buildTradeBook, computeMixStats, type MixTrade, type TradeBook, type TradeStatus } from '@/powerMix/tradeCalc';
 import { useVisibleInterval } from '@/hooks/useVisibleInterval';
@@ -248,6 +250,28 @@ export function PowerMixPage() {
   const statsReverse = useMemo(() => computeMixStats(views.reverse), [views]);
   const statsMix = useMemo(() => computeMixStats(views.mix), [views]);
   const stats = view === 'MIX' ? statsMix : view === 'ORIGINAL' ? statsOriginal : statsReverse;
+
+  // "by buy / sell positions": same page filters as the list (date range, day type, timeframe, direction, search), but not the status tab
+  const posRows = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return dayRows.filter((row) => {
+      if (tf !== 'ALL' && row.original.timeframe !== tf) return false;
+      if (dir !== 'ALL' && row.original.signal_type !== dir) return false;
+      if (q) {
+        const sym = (row.original.symbol ?? '').toLowerCase();
+        const base = (row.original.base_asset ?? '').toLowerCase();
+        if (!sym.includes(q) && !base.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [dayRows, tf, dir, query]);
+  const posViews = useMemo(
+    () => buildViews(posRows, cfg, invert, mixMode, tradesOf),
+    [posRows, cfg, invert, mixMode, tradesOf],
+  );
+  const posOriginal = useMemo(() => computePositionStats(posViews.original), [posViews]);
+  const posReverse = useMemo(() => computePositionStats(posViews.reverse), [posViews]);
+  const posMix = useMemo(() => computePositionStats(posViews.mix), [posViews]);
   const timeframes = useMemo(
     () => Array.from(new Set(dayRows.map((r) => r.original.timeframe))).sort(),
     [dayRows],
@@ -387,6 +411,17 @@ export function PowerMixPage() {
     f === 'ALL' ? t('pmAllDays') : f === 'DEAD' ? t('pmDead') : f === 'REVERSAL' ? t('pmRvChip') : f === 'PENDING' ? t('pmPending') : t(`pmClass${f}`);
   const dayFilters = DAY_FILTERS.filter((f) => (f !== 'STRONG' || cfg.strongPct > 0) && (f !== 'REVERSAL' || reversalEnabled(cfg)));
   const focusKey = range.from !== null && range.from === range.to ? range.from : null;
+  const positionFilters = [
+    rangeOk && (range.from !== null || range.to !== null)
+      ? `${t('pmDateRange')}: ${range.from ?? '…'} → ${range.to ?? '…'}`
+      : `${t('pmDateRange')}: ${t('pmRangeAll')}`,
+    `${t('pmDayType')}: ${dayLabel(dayFilter)}`,
+    mixMode === 'executable' ? t('pmMixModeExecutable') : t('pmMixModeLocked'),
+    ...(invert ? [t('pmInvert')] : []),
+    ...(tf !== 'ALL' ? [tf.toUpperCase()] : []),
+    ...(dir !== 'ALL' ? [`${t('pmOriginDirection')}: ${dir === 'BUY' ? t('buy') : t('asShort')}`] : []),
+    ...(query.trim() ? [`“${query.trim()}”`] : []),
+  ].join(' · ');
   const usd = (v: number) => `${v >= 0 ? '+' : ''}${formatNumber(v, lang, 2)}`;
 
   return (
@@ -667,6 +702,14 @@ export function PowerMixPage() {
                   />
                 </div>
               )}
+
+              <PowerMixPositions
+                original={posOriginal}
+                reverse={posReverse}
+                mix={posMix}
+                active={view}
+                filtersText={`${t('pmPosFilters')}: ${positionFilters}`}
+              />
 
               <Card className="!p-3 sm:!p-4 space-y-3">
                 <PillRow>
